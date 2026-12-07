@@ -217,7 +217,8 @@ class TextExplainer(BaseExplainer):
 
         Raises:
             TypeError: If instance is not a string.
-            ValueError: If no prediction method or model is available.
+            ValueError: If no prediction method or model is available, or if
+                `class_index` is out of range for model predictions.
             RuntimeError: If embedding model or perturbator state is not initialized.
 
         """
@@ -252,13 +253,29 @@ class TextExplainer(BaseExplainer):
         )
 
         logger.info("Querying black-box model...")
-        predictions = active_predict_fn(perturbed_texts)
+        original_predictions = active_predict_fn([instance])
+        original_pred_arr = np.asarray(original_predictions)
+        original_output = (
+            str(original_pred_arr[0]) if original_pred_arr.size > 0 else ""
+        )
 
-        # Target variable (y) is the probability of the chosen class
-        predictions_arr = np.array(predictions)
+        predictions = active_predict_fn(perturbed_texts)
+        predictions_arr = np.asarray(predictions)
+
+        if predictions_arr.size == 0:
+            raise ValueError(
+                "Black-box model returned empty predictions for perturbed texts."
+            )
+
+        # Target variable (y) is the probability/score of the chosen class
         if predictions_arr.ndim == 1:
             y_target = predictions_arr
         else:
+            if class_index < 0 or class_index >= predictions_arr.shape[1]:
+                raise ValueError(
+                    f"class_index {class_index} is out of bounds for prediction "
+                    f"shape {predictions_arr.shape}."
+                )
             y_target = predictions_arr[:, class_index]
 
         logger.info(
@@ -277,9 +294,9 @@ class TextExplainer(BaseExplainer):
         n_bootstrap = getattr(self.config, "n_bootstrap", 1000)
         is_wmd = self.config.distance_type == DistanceType.WMD  # type: ignore[union-attr]
 
-        base_text_representation = np.empty(0)
-        if not is_wmd:
-            base_text_representation = text_embedder.encode(instance)  # type: ignore[assignment]
+        base_text_representation = (
+            np.empty(0) if is_wmd else np.asarray(text_embedder.encode(instance))
+        )
 
         for text in perturbed_texts:
             if is_wmd:
@@ -292,13 +309,13 @@ class TextExplainer(BaseExplainer):
                     n_bootstrap=n_bootstrap,
                 )
             else:
-                current_text_representation = text_embedder.encode(text)
+                current_text_representation = np.asarray(text_embedder.encode(text))
 
                 if (
                     base_text_representation.size == 0
-                    or current_text_representation.size == 0  # type: ignore[attr-defined]
+                    or current_text_representation.size == 0
                 ):
-                    text_distances.append((text, 1.0))
+                    text_distances.append((text, float("nan")))
                     if return_p_val:
                         p_values.append(float("nan"))
                     continue
@@ -342,7 +359,7 @@ class TextExplainer(BaseExplainer):
             )
             logger.error(error_msg)
             raise ValueError(error_msg)
-        elif valid_ratio < min_valid_ratio:
+        if valid_ratio < min_valid_ratio:
             logger.warning(
                 "Low valid perturbation ratio. Only %.1f%% succeeded (%d/%d). "
                 "Training surrogate model with reduced sample size, which may "
@@ -361,11 +378,7 @@ class TextExplainer(BaseExplainer):
             np.array(binary_masks[i], dtype=int) for i in valid_indices
         ]
         x_valid = np.vstack(masks_as_arrays)
-        y_valid = (
-            y_target[valid_mask]
-            if isinstance(y_target, np.ndarray)
-            else np.array(y_target)[valid_mask]
-        )
+        y_valid = np.asarray(y_target)[valid_mask]
 
         # Surrogate selection and weight calculation
         if self.config.use_best_surrogate:  # type: ignore[union-attr]
@@ -445,7 +458,7 @@ class TextExplainer(BaseExplainer):
             raw_data["surrogate_method"] = method
 
         result = TextXWhyResult(
-            original_output=(str(predictions[0]) if len(predictions) > 0 else ""),
+            original_output=original_output,
             words=instance.split(),
             coefficients=coeffs,
             metrics=metrics,
