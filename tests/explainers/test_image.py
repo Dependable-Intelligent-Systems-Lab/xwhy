@@ -1468,6 +1468,13 @@ def test_explain_categories_indexing_exception_falls_back_to_index(
 
     explainer = _build_explainer_mocks(use_best=False, use_seg=False)
     explainer.state.classification_model.categories = _RaisingCategories()
+    # Return a 1-D logit vector so softmax(dim=0) yields a unique top class.
+    # The shared mock uses shape (1, C); softmax(dim=0) then makes all
+    # probabilities equal and topk's tied index is platform-dependent (CI flake).
+    explainer.state.classification_model.predict.return_value = (
+        torch.tensor([1.0, 2.0, 3.0, 4.0, 5.0]),
+        None,
+    )
 
     mock_load.return_value = (MagicMock(), np.zeros((10, 10, 3)))
     mock_tensor_to_np.return_value = np.zeros((10, 10, 3), dtype=np.float32)
@@ -1485,7 +1492,9 @@ def test_explain_categories_indexing_exception_falls_back_to_index(
 
     assert result is not None
     info_msgs = [call.args[0] for call in mock_logger.info.call_args_list if call.args]
-    assert any(msg.startswith("Prediction: 0:") for msg in info_msgs)
+    # Top logit is index 4; categories indexing raises -> fall back to "4".
+    assert any(msg.startswith("Prediction: 4:") for msg in info_msgs)
+    # class_of_interest is 1 in _build_explainer_mocks
     assert any("Explaining Class: 1" in msg for msg in info_msgs)
 
 
