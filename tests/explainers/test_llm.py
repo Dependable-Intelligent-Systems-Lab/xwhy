@@ -369,7 +369,7 @@ def test_llm_explain_filters_non_finite_distances(
     mock_resolve: MagicMock,
     mock_provider: MagicMock,
 ) -> None:
-    """Filter non-finite distances and train only on valid rows."""
+    """Filter non-finite input/output distance pairs and train on valid rows."""
     mock_resolve.return_value = mock_provider
     explainer = LLMExplainer(provider="openai", use_best_surrogate=False)
 
@@ -379,7 +379,8 @@ def test_llm_explain_filters_non_finite_distances(
     )
     _wire_embedding_encode(mock_embedding_factory)
 
-    mock_calc_dist.side_effect = [0.5, np.inf, 1.5]
+    # Pairs: (in, out) -> (0.5, 0.2), (np.inf, 0.4), (1.5, 0.8)
+    mock_calc_dist.side_effect = [0.5, 0.2, np.inf, 0.4, 1.5, 0.8]
     mock_normalizer.min_max.return_value = [
         ("val", 0.5),
         ("val", 1.0),
@@ -393,10 +394,14 @@ def test_llm_explain_filters_non_finite_distances(
 
     result = explainer.explain("test prompt")
 
-    distances_used = result.raw_data["text_distances"]
-    assert len(distances_used) == 2
-    assert distances_used[0][1] == pytest.approx(0.5)
-    assert distances_used[1][1] == pytest.approx(1.5)
+    in_dists = result.raw_data["input_perturbed_text_distances"]
+    out_dists = result.raw_data["output_perturbed_text_distances"]
+    assert len(in_dists) == 2
+    assert len(out_dists) == 2
+    assert in_dists[0][1] == pytest.approx(0.5)
+    assert in_dists[1][1] == pytest.approx(1.5)
+    assert out_dists[0][1] == pytest.approx(0.2)
+    assert out_dists[1][1] == pytest.approx(0.8)
     assert isinstance(result, TextXWhyResult)
 
 
@@ -419,7 +424,7 @@ def test_llm_explain_raises_when_all_distances_non_finite(
     mock_resolve: MagicMock,
     mock_provider: MagicMock,
 ) -> None:
-    """Raise ValueError when every distance is non-finite."""
+    """Raise ValueError when every input or output distance pair is non-finite."""
     mock_resolve.return_value = mock_provider
     explainer = LLMExplainer(provider="openai", use_best_surrogate=False)
 
@@ -429,11 +434,11 @@ def test_llm_explain_raises_when_all_distances_non_finite(
     )
     _wire_embedding_encode(mock_embedding_factory)
 
-    mock_calc_dist.side_effect = [np.inf, np.nan]
+    mock_calc_dist.side_effect = [np.inf, 0.3, 0.4, np.nan]
 
     with pytest.raises(
         ValueError,
-        match="All perturbations failed \\(0 valid distances\\)",
+        match=r"All perturbations failed \(0 valid input/output distance pairs\)",
     ):
         explainer.explain("test prompt")
 
@@ -473,7 +478,7 @@ def test_llm_explain_warns_on_low_valid_ratio(
     )
     _wire_embedding_encode(mock_embedding_factory)
 
-    mock_calc_dist.side_effect = [0.5, np.inf, np.nan]
+    mock_calc_dist.side_effect = [0.5, 0.2, np.inf, 0.4, 0.7, np.nan]
     mock_normalizer.min_max.return_value = [("val", 0.5)]
 
     mock_trainer.compute_weights.return_value = np.array([1.0])
@@ -484,7 +489,8 @@ def test_llm_explain_warns_on_low_valid_ratio(
 
     result = explainer.explain("test prompt")
     assert isinstance(result, TextXWhyResult)
-    assert len(result.raw_data["text_distances"]) == 1
+    assert len(result.raw_data["input_perturbed_text_distances"]) == 1
+    assert len(result.raw_data["output_perturbed_text_distances"]) == 1
 
     warning_calls = [str(c) for c in mock_logger.warning.call_args_list]
     assert any("Low valid perturbation ratio" in c for c in warning_calls)
@@ -509,7 +515,7 @@ def test_llm_explain_includes_p_values(
     mock_resolve: MagicMock,
     mock_provider: MagicMock,
 ) -> None:
-    """Store filtered p-values when return_p_value is enabled."""
+    """Store filtered input and output p-values when return_p_value is enabled."""
     mock_resolve.return_value = mock_provider
     explainer = LLMExplainer(
         provider="openai",
@@ -524,7 +530,12 @@ def test_llm_explain_includes_p_values(
     )
     _wire_embedding_encode(mock_embedding_factory)
 
-    mock_calc_dist.return_value = (0.03, 0.5)
+    mock_calc_dist.side_effect = [
+        (0.03, 0.5),
+        (0.04, 0.2),
+        (0.05, 0.6),
+        (0.06, 0.3),
+    ]
     mock_normalizer.min_max.return_value = [("val", 0.5), ("val", 0.6)]
     mock_trainer.compute_weights.return_value = np.array([1.0, 1.0])
     mock_surrogate = MagicMock()
@@ -534,8 +545,10 @@ def test_llm_explain_includes_p_values(
 
     result = explainer.explain("test prompt")
 
-    assert "p_values" in result.raw_data
-    assert list(result.raw_data["p_values"]) == pytest.approx([0.03, 0.03])
+    assert "input_p_values" in result.raw_data
+    assert "output_p_values" in result.raw_data
+    assert list(result.raw_data["input_p_values"]) == pytest.approx([0.03, 0.05])
+    assert list(result.raw_data["output_p_values"]) == pytest.approx([0.04, 0.06])
 
 
 @patch("xwhy.explainers.llm.ProviderResolver.resolve")
@@ -557,7 +570,7 @@ def test_llm_explain_empty_embedding_fallback(
     mock_resolve: MagicMock,
     mock_provider: MagicMock,
 ) -> None:
-    """Use distance 1.0 when embeddings are empty arrays."""
+    """Raise ValueError when empty embeddings produce NaN distances for all pairs."""
     mock_resolve.return_value = mock_provider
     explainer = LLMExplainer(
         provider="openai", distance_type="wasserstein", use_best_surrogate=False
@@ -567,24 +580,16 @@ def test_llm_explain_empty_embedding_fallback(
         ["res1", "res2"],
         [np.array([1, 0]), np.array([0, 1])],
     )
-    # Override the already-bound runtime embedding model
     embed_model = MagicMock()
     embed_model.encode.return_value = np.array([])
     explainer.state.embedding_model = embed_model
 
-    mock_normalizer.min_max.return_value = [("val", 0.5), ("val", 0.6)]
-    mock_trainer.compute_weights.return_value = np.array([1.0, 1.0])
-    mock_surrogate = MagicMock()
-    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
-    mock_surrogate.predict.return_value = np.array([0.5, 0.6])
-    mock_surrogate_factory.create.return_value = mock_surrogate
+    with pytest.raises(
+        ValueError,
+        match=r"All perturbations failed \(0 valid input/output distance pairs\)",
+    ):
+        explainer.explain("test prompt")
 
-    result = explainer.explain("test prompt")
-
-    distances_used = result.raw_data["text_distances"]
-    assert len(distances_used) == 2
-    assert distances_used[0][1] == pytest.approx(1.0)
-    assert distances_used[1][1] == pytest.approx(1.0)
     mock_calc_dist.assert_not_called()
 
 
@@ -607,7 +612,7 @@ def test_llm_explain_empty_embedding_with_p_values(
     mock_resolve: MagicMock,
     mock_provider: MagicMock,
 ) -> None:
-    """Append NaN p-values when embeddings are empty and return_p_value."""
+    """Handle empty embeddings with return_p_value=True (covers NaN tuple branch)."""
     mock_resolve.return_value = mock_provider
     explainer = LLMExplainer(
         provider="openai",
@@ -620,11 +625,53 @@ def test_llm_explain_empty_embedding_with_p_values(
         ["res1"],
         [np.array([1, 0])],
     )
-    # Override the already-bound runtime embedding model
     embed_model = MagicMock()
     embed_model.encode.return_value = np.array([])
     explainer.state.embedding_model = embed_model
 
+    with pytest.raises(
+        ValueError,
+        match=r"All perturbations failed \(0 valid input/output distance pairs\)",
+    ):
+        explainer.explain("test prompt")
+
+    mock_calc_dist.assert_not_called()
+
+
+@patch("xwhy.explainers.llm.ProviderResolver.resolve")
+@patch("xwhy.explainers.llm.TextPerturbation")
+@patch("xwhy.explainers.llm.EmbeddingFactory")
+@patch("xwhy.explainers.llm.calculate_distance")
+@patch("xwhy.explainers.llm.DistanceNormalizer")
+@patch("xwhy.explainers.llm.SurrogateTrainer")
+@patch("xwhy.explainers.llm.SurrogateFactory")
+@patch("xwhy.explainers.llm.RegressionMetrics")
+def test_llm_explain_return_p_value_without_p_value_lists(
+    mock_metrics: MagicMock,
+    mock_surrogate_factory: MagicMock,
+    mock_trainer: MagicMock,
+    mock_normalizer: MagicMock,
+    mock_calc_dist: MagicMock,
+    mock_embedding_factory: MagicMock,
+    mock_perturbation: MagicMock,
+    mock_resolve: MagicMock,
+    mock_provider: MagicMock,
+) -> None:
+    """Cover return_p_value=True branches when distance calls return floats."""
+    mock_resolve.return_value = mock_provider
+    explainer = LLMExplainer(
+        provider="openai",
+        use_best_surrogate=False,
+        return_p_value=True,
+    )
+
+    mock_perturbation.return_value.generate.return_value = (
+        ["res1"],
+        [np.array([1, 0])],
+    )
+    _wire_embedding_encode(mock_embedding_factory)
+
+    mock_calc_dist.side_effect = [0.4, 0.2]
     mock_normalizer.min_max.return_value = [("val", 0.5)]
     mock_trainer.compute_weights.return_value = np.array([1.0])
     mock_surrogate = MagicMock()
@@ -634,5 +681,5 @@ def test_llm_explain_empty_embedding_with_p_values(
 
     result = explainer.explain("test prompt")
 
-    assert "p_values" in result.raw_data
-    assert np.isnan(result.raw_data["p_values"][0])
+    assert "input_p_values" not in result.raw_data
+    assert "output_p_values" not in result.raw_data

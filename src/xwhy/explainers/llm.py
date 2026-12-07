@@ -67,14 +67,14 @@ class LLMExplainer(BaseExplainer):
             model_name: The LLM model name.
             max_tokens: Max tokens for generation.
             temperature: Sampling temperature.
-            max_retries : Maximum number of retry attempts if the LLM/VLM request
+            max_retries: Maximum number of retry attempts if the LLM/VLM request
                 fails.
-            delay : Seconds to wait between consecutive retries.
+            delay: Seconds to wait between consecutive retries.
             seed: Random seed for reproducibility.
             epsilon: Numerical stability constant.
             kernel_width: Kernel width for similarity weights.
             ridge_alpha: Ridge regularization strength.
-            normalization_method : Method used to normalize text similarities.
+            normalization_method: Method used to normalize text similarities.
             num_perturbations: Number of perturbed samples to generate.
             min_valid_ratio: Minimum proportion of valid (non-NaN/non-infinite)
                 perturbation evaluations required for reliable surrogate training.
@@ -201,7 +201,7 @@ class LLMExplainer(BaseExplainer):
 
         Args:
             instance: The input prompt to explain.
-            normalization_method : Method used to normalize text similarities.
+            normalization_method: Method used to normalize text similarities.
             fidelity_plot: Rendering fidelity scatter plot.
             **kwargs: Additional explainer-specific options.
 
@@ -256,86 +256,144 @@ class LLMExplainer(BaseExplainer):
             num_perturbations=self.config.num_perturbations,  # type: ignore[union-attr]
         )
 
+        logger.info("Querying provider for perturbed responses...")
+        perturbed_outputs: list[str] = [
+            self.state.provider.answer(
+                prompt=perturbed_text,
+                model=self.config.model_name,  # type: ignore[union-attr]
+                max_tokens=self.config.max_tokens,  # type: ignore[union-attr]
+                temperature=self.config.temperature,  # type: ignore[union-attr]
+                **kwargs,
+            )
+            for perturbed_text in perturbed_texts
+        ]
+
         logger.info(
-            "Computing %s distances between texts...",
+            "Computing %s input and output distances...",
             self.config.distance_type,  # type: ignore[union-attr]
         )
 
-        text_distances: list[tuple[str, float]] = []
-        p_values: list[float] = []
+        input_text_distances: list[tuple[str, float]] = []
+        output_text_distances: list[tuple[str, float]] = []
+        input_p_values: list[float] = []
+        output_p_values: list[float] = []
 
         return_p_val = getattr(self.config, "return_p_value", False)
         n_bootstrap = getattr(self.config, "n_bootstrap", 1000)
         is_wmd = self.config.distance_type == DistanceType.WMD  # type: ignore[union-attr]
 
-        # Extract base representation outside the loop to save computation
-        if not is_wmd:
-            base_text_representation = self.state.embedding_model.encode(
-                original_output
-            )
+        base_input_representation = (
+            None if is_wmd else self.state.embedding_model.encode(prompt)
+        )
+        base_output_representation = (
+            None if is_wmd else self.state.embedding_model.encode(original_output)
+        )
 
-        for text in perturbed_texts:
+        for perturbed_text, perturbed_output in zip(
+            perturbed_texts, perturbed_outputs, strict=True
+        ):
+            # 1. Input distance D(x_0, x_i) -> surrogate sample weights
             if is_wmd:
-                res = calculate_distance(
+                in_res = calculate_distance(
                     metric=DistanceType.WMD,
-                    source=original_output,
-                    target=text,
+                    source=prompt,
+                    target=perturbed_text,
                     model=self.state.embedding_model.model,
                     return_p_value=return_p_val,
                     n_bootstrap=n_bootstrap,
                 )
             else:
-                current_text_representation = self.state.embedding_model.encode(text)
-
+                curr_input_rep = self.state.embedding_model.encode(perturbed_text)
                 if (
-                    base_text_representation.size == 0  # type: ignore[attr-defined]
-                    or current_text_representation.size == 0  # type: ignore[attr-defined]
+                    base_input_representation is None
+                    or base_input_representation.size == 0  # type: ignore[attr-defined]
+                    or curr_input_rep.size == 0  # type: ignore[attr-defined]
                 ):
-                    text_distances.append((text, 1.0))
-                    if return_p_val:
-                        p_values.append(float("nan"))
-                    continue
+                    in_res = (
+                        (float("nan"), float("nan")) if return_p_val else float("nan")
+                    )
+                else:
+                    in_res = calculate_distance(
+                        metric=self.config.distance_type,  # type: ignore[union-attr]
+                        source=base_input_representation,
+                        target=curr_input_rep,
+                        mode="spatial",
+                        return_p_value=return_p_val,
+                        n_bootstrap=n_bootstrap,
+                    )
 
-                res = calculate_distance(
-                    metric=self.config.distance_type,  # type: ignore[union-attr]
-                    source=base_text_representation,
-                    target=current_text_representation,
-                    mode="spatial",
+            if isinstance(in_res, tuple):
+                in_p_val, in_dist_val = in_res
+                input_p_values.append(float(in_p_val))
+                input_text_distances.append((perturbed_text, float(in_dist_val)))
+            else:
+                input_text_distances.append((perturbed_text, float(in_res)))
+
+            # 2. Output distance D(f(x_0), f(x_i)) -> surrogate target
+            if is_wmd:
+                out_res = calculate_distance(
+                    metric=DistanceType.WMD,
+                    source=original_output,
+                    target=perturbed_output,
+                    model=self.state.embedding_model.model,
                     return_p_value=return_p_val,
                     n_bootstrap=n_bootstrap,
                 )
-
-            if isinstance(res, tuple):
-                p_val, dist_val = res
-                p_values.append(p_val)
-                text_distances.append((text, float(dist_val)))
             else:
-                text_distances.append((text, float(res)))
+                curr_output_rep = self.state.embedding_model.encode(perturbed_output)
+                if (
+                    base_output_representation is None
+                    or base_output_representation.size == 0  # type: ignore[attr-defined]
+                    or curr_output_rep.size == 0  # type: ignore[attr-defined]
+                ):
+                    out_res = (
+                        (float("nan"), float("nan")) if return_p_val else float("nan")
+                    )
+                else:
+                    out_res = calculate_distance(
+                        metric=self.config.distance_type,  # type: ignore[union-attr]
+                        source=base_output_representation,
+                        target=curr_output_rep,
+                        mode="spatial",
+                        return_p_value=return_p_val,
+                        n_bootstrap=n_bootstrap,
+                    )
 
-        # ---------------------------------------------------------
-        # Distance Validation & Filtering setup:
-        # Convert distances to numpy array and drop non-finite (inf/NaN) values.
-        # ---------------------------------------------------------
-        logger.info("Validating perturbation distances...")
-        distances_raw = np.array([d for _, d in text_distances], dtype=float)
+            if isinstance(out_res, tuple):
+                out_p_val, out_dist_val = out_res
+                output_p_values.append(float(out_p_val))
+                output_text_distances.append((perturbed_output, float(out_dist_val)))
+            else:
+                output_text_distances.append((perturbed_output, float(out_res)))
 
-        # Identify valid (non-infinite, non-NaN) distances
-        valid_mask = np.isfinite(distances_raw)
+        # Peer-to-peer validity: keep index i only when both input and output
+        # distances are finite so every input has a valid corresponding output.
+        logger.info("Validating input and output perturbation distances...")
+        input_distances_raw = np.array(
+            [dist for _, dist in input_text_distances], dtype=float
+        )
+        output_distances_raw = np.array(
+            [dist for _, dist in output_text_distances], dtype=float
+        )
+
+        valid_mask = np.isfinite(input_distances_raw) & np.isfinite(
+            output_distances_raw
+        )
         valid_count = int(np.sum(valid_mask))
-        total_count = len(distances_raw)
+        total_count = len(valid_mask)
         valid_ratio = valid_count / total_count
 
-        # Check validity threshold and warn if insufficient
         min_valid_ratio = self.config.min_valid_ratio  # type: ignore[union-attr]
 
         if valid_count == 0:
             error_msg = (
-                "All perturbations failed (0 valid distances). Cannot fit the "
-                "surrogate model with an empty dataset. Aborting explanation."
+                "All perturbations failed (0 valid input/output distance pairs). "
+                "Cannot fit the surrogate model with an empty dataset. "
+                "Aborting explanation."
             )
             logger.error(error_msg)
             raise ValueError(error_msg)
-        elif valid_ratio < min_valid_ratio:
+        if valid_ratio < min_valid_ratio:
             logger.warning(
                 "Low valid perturbation ratio. Only %.1f%% succeeded (%d/%d). "
                 "Training surrogate model with reduced sample size, which may "
@@ -345,27 +403,25 @@ class LLMExplainer(BaseExplainer):
                 total_count,
             )
 
-        # Filter arrays and lists to drop failed evaluations cleanly
-        # Use valid_indices to filter standard Python lists (text_distances,
-        # binary_masks)
         valid_indices = np.where(valid_mask)[0]
 
-        valid_text_distances = [text_distances[i] for i in valid_indices]
-        distances_valid = distances_raw[valid_mask]
+        valid_input_text_distances = [input_text_distances[i] for i in valid_indices]
+        valid_output_text_distances = [output_text_distances[i] for i in valid_indices]
+        input_distances_valid = input_distances_raw[valid_mask]
+        output_distances_valid = output_distances_raw[valid_mask]
 
-        logger.info("Normalizing similarities...")
+        logger.info("Normalizing output similarities for surrogate target...")
         sims = DistanceNormalizer.min_max(
-            scores=valid_text_distances,
+            scores=valid_output_text_distances,
             mode=normalization_method,
         )
 
-        # Build feature matrix and target array using only valid inputs
         masks_as_arrays: list[np.ndarray] = [
             np.array(binary_masks[i], dtype=int) for i in valid_indices
         ]
 
         x_valid = np.vstack(masks_as_arrays)
-        y_valid = np.array([s for _, s in sims])
+        y_valid = np.array([sim for _, sim in sims])
 
         if self.config.use_best_surrogate:  # type: ignore[union-attr]
             logger.info(
@@ -375,7 +431,7 @@ class LLMExplainer(BaseExplainer):
             method, score = SurrogateTrainer.find_best(
                 x=x_valid,
                 y=y_valid,
-                distances=distances_valid,
+                distances=input_distances_valid,
                 seed=self.config.seed,  # type: ignore[union-attr]
                 epsilon=self.config.epsilon,  # type: ignore[union-attr]
                 kernel_width=self.config.kernel_width,  # type: ignore[union-attr]
@@ -395,10 +451,9 @@ class LLMExplainer(BaseExplainer):
                 method.value,
             )
 
-        # Compute weights using ONLY the valid distances
         weights = SurrogateTrainer.compute_weights(
             method=method,
-            distances=distances_valid,
+            distances=input_distances_valid,
             kernel_width=self.config.kernel_width,  # type: ignore[union-attr]
             epsilon=self.config.epsilon,  # type: ignore[union-attr]
             normalize_distances=False,
@@ -410,7 +465,6 @@ class LLMExplainer(BaseExplainer):
             ridge_alpha=self.config.ridge_alpha,  # type: ignore[union-attr]
         )
 
-        # Fit the surrogate using strictly valid data
         surrogate.fit(x_valid, y_valid, weights)
 
         coeffs = surrogate.coefficients()
@@ -424,18 +478,28 @@ class LLMExplainer(BaseExplainer):
             num_features=len(coeffs),
         )
 
-        raw_data = {
-            "perturbed_texts": perturbed_texts,
-            "text_distances": valid_text_distances,
+        raw_data: dict[str, Any] = {
+            "perturbed_inputs": perturbed_texts,
+            "perturbed_outputs": perturbed_outputs,
+            "input_perturbed_text_distances": valid_input_text_distances,
+            "input_perturbed_text_valid_distances": input_distances_valid,
+            "output_perturbed_text_distances": valid_output_text_distances,
+            "output_perturbed_text_valid_distances": output_distances_valid,
             "similarities": sims,
             "weights": weights,
             "y_target": y_valid,
             "y_pred": y_pred_valid,
         }
 
-        if return_p_val and p_values:
-            p_values_raw = np.array(p_values, dtype=float)
-            raw_data["p_values"] = p_values_raw[valid_mask]
+        if return_p_val:
+            if input_p_values:
+                raw_data["input_p_values"] = np.array(input_p_values, dtype=float)[
+                    valid_mask
+                ]
+            if output_p_values:
+                raw_data["output_p_values"] = np.array(output_p_values, dtype=float)[
+                    valid_mask
+                ]
 
         if self.config.use_best_surrogate:  # type: ignore[union-attr]
             raw_data["best_surrogate_method"] = method
