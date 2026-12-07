@@ -99,7 +99,7 @@ class OpenAIProvider(BaseImageGenerationAndEditing, BaseProvider):
                         "filtering (anti-filter), or provider-side anomalies."
                     )
                     logger.error(error_message)
-                    raise RuntimeError(error_message)
+                    return ""
 
                 return result_text
 

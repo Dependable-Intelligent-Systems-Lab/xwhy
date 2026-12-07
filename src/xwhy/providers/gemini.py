@@ -89,7 +89,7 @@ class GeminiProvider(BaseImageGenerationAndEditing, BaseProvider):
                         "This could be due to network filtering (anti-filter) "
                         "or provider-side anomalies."
                     )
-                    raise RuntimeError(error_message)
+                    return ""
 
                 return result_text
 

@@ -78,29 +78,6 @@ def test_huggingface_provider_api_error(mock_sleep: MagicMock) -> None:
 
 
 @patch("time.sleep", return_value=None)
-def test_huggingface_empty_text_response_raises_error(
-    mock_sleep: MagicMock,
-) -> None:
-    """Test RuntimeError is raised when HuggingFace returns empty text."""
-    mock_client = MagicMock()
-    mock_response = MagicMock()
-    mock_choice = MagicMock()
-
-    mock_choice.message.content = "   \n  "
-    mock_response.choices = [mock_choice]
-    mock_client.chat.completions.create.return_value = mock_response
-
-    provider = HuggingFaceProvider(client=mock_client)
-
-    expected_error = "empty response from the HuggingFace API"
-    with pytest.raises(RuntimeError, match=expected_error):
-        provider.answer(prompt="Test empty response", max_retries=2)
-
-    assert mock_client.chat.completions.create.call_count == 2
-    mock_sleep.assert_called_once()
-
-
-@patch("time.sleep", return_value=None)
 def test_huggingface_generate_retry_success(mock_sleep: MagicMock) -> None:
     """Test text generation succeeds after retry with explicit delay."""
     mock_client = MagicMock()
@@ -157,6 +134,34 @@ def test_huggingface_generate_zero_retries_raises_fallback() -> None:
         provider.answer(prompt="prompt", max_retries=0)
 
     mock_client.chat.completions.create.assert_not_called()
+
+
+@patch("time.sleep", return_value=None)
+def test_huggingface_empty_text_response_logs_and_returns_empty(
+    mock_sleep: MagicMock,
+) -> None:
+    """Log an error and return empty string when HuggingFace returns empty text."""
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_choice = MagicMock()
+
+    mock_choice.message.content = "   \n  "
+    mock_response.choices = [mock_choice]
+    mock_client.chat.completions.create.return_value = mock_response
+
+    provider = HuggingFaceProvider(client=mock_client)
+
+    with patch("xwhy.providers.huggingface.logger.error") as mock_log_error:
+        result = provider.answer(prompt="Test empty response", max_retries=2)
+
+    assert result == ""
+    mock_log_error.assert_called_once()
+    assert (
+        "Received an empty response from the HuggingFace API"
+        in mock_log_error.call_args[0][0]
+    )
+    mock_client.chat.completions.create.assert_called_once()
+    mock_sleep.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

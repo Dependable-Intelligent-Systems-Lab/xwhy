@@ -249,6 +249,11 @@ class LLMExplainer(BaseExplainer):
             temperature=self.config.temperature,  # type: ignore[union-attr]
             **kwargs,
         )
+        if not original_output.strip():
+            raise RuntimeError(
+                "Received an empty response for the original prompt; "
+                "cannot compute output distances."
+            )
 
         logger.info("Generating perturbations...")
         perturbed_texts, binary_masks = self.state.perturbator.generate(
@@ -330,7 +335,14 @@ class LLMExplainer(BaseExplainer):
                 input_text_distances.append((perturbed_text, float(in_res)))
 
             # 2. Output distance D(f(x_0), f(x_i)) -> surrogate target
-            if is_wmd:
+            if not perturbed_output.strip():
+                logger.warning(
+                    "Empty perturbed response for prompt '%s'; marking "
+                    "output distance as NaN to filter pair out.",
+                    perturbed_text,
+                )
+                out_res = (float("nan"), float("nan")) if return_p_val else float("nan")
+            elif is_wmd:
                 out_res = calculate_distance(
                     metric=DistanceType.WMD,
                     source=original_output,

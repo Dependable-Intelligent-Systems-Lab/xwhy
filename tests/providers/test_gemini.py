@@ -97,31 +97,6 @@ def test_gemini_provider_api_error(
     assert mock_sleep.call_count == 2
 
 
-@patch("time.sleep", return_value=None)
-@patch("xwhy.providers.gemini.types")
-def test_gemini_empty_text_response_raises_error(
-    mock_types: MagicMock,
-    mock_sleep: MagicMock,
-) -> None:
-    """Test RuntimeError is raised when Gemini returns empty text directly."""
-    mock_client = MagicMock()
-    mock_response = MagicMock()
-
-    type(mock_response).text = PropertyMock(return_value="   ")
-    mock_chat = MagicMock()
-    mock_chat.send_message.return_value = mock_response
-    mock_client.chats.create.return_value = mock_chat
-
-    provider = GeminiProvider(client=mock_client)
-
-    expected_error = "empty response from the Gemini API"
-    with pytest.raises(RuntimeError, match=expected_error):
-        provider.answer(prompt="Test empty response", max_retries=2)
-
-    assert mock_client.chats.create.call_count == 2
-    mock_sleep.assert_called_once()
-
-
 def test_gemini_provider_zero_retries() -> None:
     """Test text generation fails immediately if max_retries is less than 1."""
     provider = GeminiProvider(client=MagicMock())
@@ -177,6 +152,29 @@ def test_gemini_generate_exponential_backoff_max(
     expected_sleep_calls = [call(2), call(4), call(8), call(16), call(30)]
     mock_sleep.assert_has_calls(expected_sleep_calls)
     assert mock_sleep.call_count == 5
+
+
+@patch("time.sleep", return_value=None)
+@patch("xwhy.providers.gemini.types")
+def test_gemini_empty_text_response_returns_empty(
+    mock_types: MagicMock,
+    mock_sleep: MagicMock,
+) -> None:
+    """Return empty string when Gemini returns empty text directly."""
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+
+    type(mock_response).text = PropertyMock(return_value="   ")
+    mock_chat = MagicMock()
+    mock_chat.send_message.return_value = mock_response
+    mock_client.chats.create.return_value = mock_chat
+
+    provider = GeminiProvider(client=mock_client)
+    result = provider.answer(prompt="Test empty response", max_retries=2)
+
+    assert result == ""
+    mock_client.chats.create.assert_called_once()
+    mock_sleep.assert_not_called()
 
 
 # -------------------------------------------------------------------------

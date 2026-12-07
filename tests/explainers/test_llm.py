@@ -683,3 +683,76 @@ def test_llm_explain_return_p_value_without_p_value_lists(
 
     assert "input_p_values" not in result.raw_data
     assert "output_p_values" not in result.raw_data
+
+
+@patch("xwhy.explainers.llm.ProviderResolver.resolve")
+@patch("xwhy.explainers.llm.TextPerturbation")
+@patch("xwhy.explainers.llm.EmbeddingFactory")
+def test_llm_explain_raises_when_original_output_empty(
+    mock_embedding_factory: MagicMock,
+    mock_perturbation: MagicMock,
+    mock_resolve: MagicMock,
+    mock_provider: MagicMock,
+) -> None:
+    """Raise RuntimeError when the original LLM response is empty."""
+    mock_provider.answer.return_value = "   "
+    mock_resolve.return_value = mock_provider
+    explainer = LLMExplainer(provider="openai", use_best_surrogate=False)
+
+    with pytest.raises(
+        RuntimeError,
+        match="Received an empty response for the original prompt",
+    ):
+        explainer.explain("test prompt")
+
+
+@patch("xwhy.explainers.llm.ProviderResolver.resolve")
+@patch("xwhy.explainers.llm.TextPerturbation")
+@patch("xwhy.explainers.llm.EmbeddingFactory")
+@patch("xwhy.explainers.llm.calculate_distance")
+@patch("xwhy.explainers.llm.DistanceNormalizer")
+@patch("xwhy.explainers.llm.SurrogateTrainer")
+@patch("xwhy.explainers.llm.SurrogateFactory")
+@patch("xwhy.explainers.llm.RegressionMetrics")
+def test_llm_explain_filters_empty_perturbed_output(
+    mock_metrics: MagicMock,
+    mock_surrogate_factory: MagicMock,
+    mock_trainer: MagicMock,
+    mock_normalizer: MagicMock,
+    mock_calc_dist: MagicMock,
+    mock_embedding_factory: MagicMock,
+    mock_perturbation: MagicMock,
+    mock_resolve: MagicMock,
+    mock_provider: MagicMock,
+) -> None:
+    """Filter out perturbation pairs whose LLM response is empty."""
+    mock_provider.answer.side_effect = [
+        "original answer",
+        "perturbed answer 1",
+        "",
+    ]
+    mock_resolve.return_value = mock_provider
+    explainer = LLMExplainer(provider="openai", use_best_surrogate=False)
+
+    mock_perturbation.return_value.generate.return_value = (
+        ["prompt 1", "prompt 2"],
+        [np.array([1, 0]), np.array([0, 1])],
+    )
+    _wire_embedding_encode(mock_embedding_factory)
+
+    # First pair: input dist 0.2, output dist 0.4; second pair: input dist 0.6,
+    # output skipped (NaN)
+    mock_calc_dist.side_effect = [0.2, 0.4, 0.6]
+    mock_normalizer.min_max.return_value = [("perturbed answer 1", 0.5)]
+    mock_trainer.compute_weights.return_value = np.array([1.0])
+
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([0.5])
+    mock_surrogate_factory.create.return_value = mock_surrogate
+
+    result = explainer.explain("test prompt")
+
+    assert len(result.raw_data["input_perturbed_text_distances"]) == 1
+    assert len(result.raw_data["output_perturbed_text_distances"]) == 1
+    assert result.raw_data["input_perturbed_text_distances"][0][0] == "prompt 1"

@@ -223,7 +223,7 @@ class HuggingFaceProvider(BaseImageGenerationAndEditing, BaseProvider):
                         "This could be due to guardrails or network filtering."
                     )
                     logger.error(error_message)
-                    raise RuntimeError(error_message)
+                    return ""
 
                 return result_text
 
