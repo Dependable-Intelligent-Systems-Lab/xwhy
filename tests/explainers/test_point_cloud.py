@@ -1298,3 +1298,189 @@ def test_init_non_numeric_distance_metric(mock_from_str: MagicMock) -> None:
 
     with pytest.raises(ValueError, match="Must be a numeric distance"):
         PointCloudExplainer(distance_type="mock_non_numeric")
+
+
+def test_explain_perturbation_none_and_non_positive_counts_raise(
+    mock_config: MagicMock,
+    mock_model: MagicMock,
+    sample_tensor: torch.Tensor,
+) -> None:
+    """Raise RuntimeError when perturbation is None and ValueError for bad counts."""
+    explainer = _make_explainer(mock_config, model=mock_model)
+    explainer.state.perturbation = None
+
+    with pytest.raises(
+        RuntimeError,
+        match=re.escape("Point cloud perturbation strategy is not initialized."),
+    ):
+        explainer.explain(instance=sample_tensor)
+
+    explainer = _make_explainer(mock_config, model=mock_model)
+    mock_config.num_clusters = 0
+    with pytest.raises(
+        ValueError,
+        match=re.escape("num_clusters and num_perturbations must be positive."),
+    ):
+        explainer.explain(instance=sample_tensor)
+
+
+def test_explain_invalid_input_shapes_raise(
+    mock_config: MagicMock,
+    mock_model: MagicMock,
+) -> None:
+    """Raise ValueError for empty, wrong-channel, or non-2D/3D point clouds."""
+    explainer = _make_explainer(mock_config, model=mock_model)
+
+    with pytest.raises(ValueError, match="Expected 2D point cloud of shape"):
+        explainer.explain(instance=torch.zeros(0, 3))
+
+    with pytest.raises(ValueError, match="Expected 2D point cloud of shape"):
+        explainer.explain(instance=torch.zeros(10, 2))
+
+    with pytest.raises(ValueError, match="Expected 3D point cloud of shape"):
+        explainer.explain(instance=torch.zeros(1, 0, 3))
+
+    with pytest.raises(ValueError, match="Expected 2D or 3D point cloud tensor"):
+        explainer.explain(instance=torch.zeros(1, 10, 3, 1))
+
+
+@patch("xwhy.explainers.point_cloud.calculate_distance", return_value=(0.02, 0.2))
+@patch("xwhy.explainers.point_cloud.SurrogateTrainer")
+@patch("xwhy.explainers.point_cloud.SurrogateFactory")
+@patch("xwhy.explainers.point_cloud.RegressionMetrics")
+def test_explain_latent_mode_handles_none_latents(
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+    mock_dist: MagicMock,
+    mock_config: MagicMock,
+    mock_model: MagicMock,
+    sample_tensor: torch.Tensor,
+) -> None:
+    """Raise on None original latent and record NaN on None perturbed latent."""
+    mock_config.distance_mode = "latent"
+    mock_config.use_best_surrogate = False
+    mock_config.return_p_value = True
+    mock_config.min_valid_ratio = 0.1
+    explainer = _make_explainer(mock_config, model=mock_model)
+    _prepare_explain_mocks(explainer, num_perturbations=2)
+    mock_model.get_output_probabilities.return_value = torch.tensor(
+        [[0.7, 0.3], [0.6, 0.4]]
+    )
+
+    mock_model.predict.return_value = (0, None, [0, 1])
+    with (
+        patch.object(
+            explainer, "_cluster_points", return_value=np.zeros(20, dtype=int)
+        ),
+        pytest.raises(
+            ValueError,
+            match=re.escape(
+                "Original latent representation is None for distance_mode='latent'."
+            ),
+        ),
+    ):
+        explainer.explain(instance=sample_tensor)
+
+    mock_model.predict.side_effect = [
+        (0, torch.tensor([[0.1, 0.2, 0.3]]), [0, 1]),
+        (0, torch.tensor([[0.1, 0.2, 0.3]]), [0, 1]),
+        (0, None, [0, 1]),
+        (0, torch.tensor([[0.2, 0.3, 0.4]]), [0, 1]),
+    ]
+    mock_trainer.compute_weights.return_value = np.ones(1)
+    surrogate = MagicMock()
+    surrogate.coefficients.return_value = np.array([0.1, 0.2, 0.3, 0.4])
+    surrogate.predict.return_value = np.array([0.5])
+    mock_factory.create.return_value = surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+
+    with patch.object(
+        explainer, "_cluster_points", return_value=np.zeros(20, dtype=int)
+    ):
+        result = explainer.explain(instance=sample_tensor)
+
+    assert len(result.raw_data["distances"]) == 1
+    assert result.raw_data["p_values"][0] == pytest.approx(0.02)
+
+
+@patch("xwhy.explainers.point_cloud.calculate_distance", return_value=0.2)
+@patch("xwhy.explainers.point_cloud.SurrogateTrainer")
+@patch("xwhy.explainers.point_cloud.SurrogateFactory")
+@patch("xwhy.explainers.point_cloud.RegressionMetrics")
+def test_explain_invalid_output_probs_and_pred_index_raise(
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+    mock_dist: MagicMock,
+    mock_config: MagicMock,
+    mock_model: MagicMock,
+    sample_tensor: torch.Tensor,
+) -> None:
+    """Raise ValueError for non-2D/empty output probs or out-of-range pred index."""
+    mock_config.distance_mode = "mask"
+    mock_config.use_best_surrogate = False
+    explainer = _make_explainer(mock_config, model=mock_model)
+    _prepare_explain_mocks(explainer)
+
+    mock_model.get_output_probabilities.return_value = torch.tensor([0.1, 0.9])
+    with (
+        patch.object(
+            explainer, "_cluster_points", return_value=np.zeros(20, dtype=int)
+        ),
+        pytest.raises(ValueError, match="Expected 2D output probabilities"),
+    ):
+        explainer.explain(instance=sample_tensor)
+
+    mock_model.get_output_probabilities.return_value = torch.tensor(
+        [[0.7, 0.3], [0.6, 0.4], [0.5, 0.5], [0.8, 0.2], [0.55, 0.45]]
+    )
+    mock_model.predict.return_value = (
+        torch.tensor(5),
+        torch.tensor([[0.1, 0.2, 0.3]]),
+        [0, 1],
+    )
+    with (
+        patch.object(
+            explainer, "_cluster_points", return_value=np.zeros(20, dtype=int)
+        ),
+        pytest.raises(ValueError, match="Predicted class index 5 is out of bounds"),
+    ):
+        explainer.explain(instance=sample_tensor)
+
+
+@patch("xwhy.explainers.point_cloud.calculate_distance", return_value=0.2)
+@patch("xwhy.explainers.point_cloud.SurrogateTrainer")
+@patch("xwhy.explainers.point_cloud.SurrogateFactory")
+@patch("xwhy.explainers.point_cloud.RegressionMetrics")
+def test_explain_string_surrogate_method_and_p_values_empty(
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+    mock_dist: MagicMock,
+    mock_config: MagicMock,
+    mock_model: MagicMock,
+    sample_tensor: torch.Tensor,
+) -> None:
+    """Cover string surrogate method names and return_p_value with empty p_values."""
+    mock_config.distance_mode = "mask"
+    mock_config.surrogate_type = "custom_linear"
+    mock_config.use_best_surrogate = False
+    mock_config.return_p_value = True
+    explainer = _make_explainer(mock_config, model=mock_model)
+    _prepare_explain_mocks(explainer)
+
+    mock_trainer.compute_weights.return_value = np.ones(5)
+    surrogate = MagicMock()
+    surrogate.coefficients.return_value = np.array([0.1, 0.2, 0.3, 0.4])
+    surrogate.predict.return_value = np.array([0.5] * 5)
+    mock_factory.create.return_value = surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+
+    with patch.object(
+        explainer, "_cluster_points", return_value=np.zeros(20, dtype=int)
+    ):
+        result = explainer.explain(instance=sample_tensor)
+
+    assert isinstance(result, PointCloudXWhyResult)
+    assert "p_values" not in result.raw_data

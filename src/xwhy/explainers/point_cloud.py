@@ -235,10 +235,11 @@ class PointCloudExplainer(BaseExplainer):
             PointCloudXWhyResult: Structured explanation result object.
 
         Raises:
-            RuntimeError: If model is not loaded.
+            RuntimeError: If model or perturbation strategy is not initialized.
             TypeError: If input sample is invalid type.
-            ValueError: If all perturbation evaluations fail or invalid
-                distance mode is encountered.
+            ValueError: If input shape or sample counts are invalid, if all
+                perturbation evaluations fail, if prediction output is invalid,
+                or if an invalid distance mode is encountered.
 
         """
         sample_input = instance
@@ -248,11 +249,34 @@ class PointCloudExplainer(BaseExplainer):
         if self.state.model is None:
             raise RuntimeError("Point cloud model is not initialized.")
 
+        if self.state.perturbation is None:
+            raise RuntimeError("Point cloud perturbation strategy is not initialized.")
+
+        cfg = self.config
+        if cfg.num_clusters <= 0 or cfg.num_perturbations <= 0:  # type: ignore[union-attr]
+            raise ValueError("num_clusters and num_perturbations must be positive.")
+
         # --------------------------------------------------
         # Step 1: Prediction
         # --------------------------------------------------
         if sample_input.ndim == 2:
+            if sample_input.shape[0] == 0 or sample_input.shape[1] != 3:
+                raise ValueError(
+                    "Expected 2D point cloud of shape (N, 3), got "
+                    f"{sample_input.shape}."
+                )
             sample_input = sample_input.unsqueeze(0)
+        elif sample_input.ndim == 3:
+            if sample_input.shape[1] == 0 or sample_input.shape[2] != 3:
+                raise ValueError(
+                    "Expected 3D point cloud of shape (B, N, 3), got "
+                    f"{sample_input.shape}."
+                )
+        else:
+            raise ValueError(
+                f"Expected 2D or 3D point cloud tensor, got {sample_input.ndim}D."
+            )
+
         sample_input = sample_input.float().to(self.state.device)
 
         sample_np = sample_input.squeeze(0).cpu().numpy()
@@ -274,15 +298,15 @@ class PointCloudExplainer(BaseExplainer):
         assert point_cloud.ndim == 2, f"Expected (N,3), got {point_cloud.shape}"
 
         # Generate cluster-level masks
-        cluster_masks = self.state.perturbation.generate(  # type: ignore[union-attr]
-            num_clusters=self.config.num_clusters,  # type: ignore[union-attr]
-            num_perturbations=self.config.num_perturbations,  # type: ignore[union-attr]
+        cluster_masks = self.state.perturbation.generate(
+            num_clusters=cfg.num_clusters,  # type: ignore[union-attr]
+            num_perturbations=cfg.num_perturbations,  # type: ignore[union-attr]
         )
 
         # Apply masks to generate perturbed point clouds
         perturbed_samples: list[torch.Tensor] = []
         for mask in cluster_masks:
-            perturbed = self.state.perturbation.apply_mask(  # type: ignore[union-attr]
+            perturbed = self.state.perturbation.apply_mask(
                 item=point_cloud,
                 mask=mask,
                 segments=labels,
@@ -295,16 +319,16 @@ class PointCloudExplainer(BaseExplainer):
         distances: list[float] = []
         p_values: list[float] = []
 
-        return_p_val = getattr(self.config, "return_p_value", False)
-        n_bootstrap = getattr(self.config, "n_bootstrap", 1000)
+        return_p_val = getattr(cfg, "return_p_value", False)
+        n_bootstrap = getattr(cfg, "n_bootstrap", 1000)
 
-        if self.config.distance_mode == "mask":  # type: ignore[union-attr]
+        if cfg.distance_mode == "mask":  # type: ignore[union-attr]
             # Baseline is a full mask of 1s (all clusters present)
-            reference_mask = np.ones(self.config.num_clusters)  # type: ignore[union-attr]
+            reference_mask = np.ones(cfg.num_clusters)  # type: ignore[union-attr]
 
             for mask in cluster_masks:
                 res = calculate_distance(
-                    metric=self.config.distance_type,  # type: ignore[union-attr]
+                    metric=cfg.distance_type,  # type: ignore[union-attr]
                     source=reference_mask,
                     target=mask,
                     mode="mask",
@@ -318,12 +342,12 @@ class PointCloudExplainer(BaseExplainer):
                 else:
                     distances.append(res)
 
-        elif self.config.distance_mode == "spatial":  # type: ignore[union-attr]
+        elif cfg.distance_mode == "spatial":  # type: ignore[union-attr]
             original = sample_input.squeeze(0)  # Shape: (N, 3)
 
             for perturbed in perturbed_samples:  # Shape: (M, 3)
                 res = calculate_distance(
-                    metric=self.config.distance_type,  # type: ignore[union-attr]
+                    metric=cfg.distance_type,  # type: ignore[union-attr]
                     source=original,
                     target=perturbed,
                     mode="spatial",
@@ -337,7 +361,7 @@ class PointCloudExplainer(BaseExplainer):
                 else:
                     distances.append(res)
 
-        elif self.config.distance_mode == "latent":  # type: ignore[union-attr]
+        elif cfg.distance_mode == "latent":  # type: ignore[union-attr]
             # Ensure model receives batch dimension: (1, N, 3)
             input_batch = (
                 sample_input if sample_input.ndim == 3 else sample_input.unsqueeze(0)
@@ -346,6 +370,10 @@ class PointCloudExplainer(BaseExplainer):
                 sample_input=input_batch,
                 sample_label=sample_label,
             )
+            if original_latent is None:
+                raise ValueError(
+                    "Original latent representation is None for distance_mode='latent'."
+                )
             original_latent = original_latent.squeeze(0)
 
             for perturbed in perturbed_samples:
@@ -358,10 +386,14 @@ class PointCloudExplainer(BaseExplainer):
                     sample_input=perturbed_batch,
                     sample_label=sample_label,
                 )
+                if perturbed_latent is None:
+                    p_values.append(float("nan"))
+                    distances.append(float("nan"))
+                    continue
                 perturbed_latent = perturbed_latent.squeeze(0)
 
                 res = calculate_distance(
-                    metric=self.config.distance_type,  # type: ignore[union-attr]
+                    metric=cfg.distance_type,  # type: ignore[union-attr]
                     source=original_latent,
                     target=perturbed_latent,
                     mode="latent",
@@ -376,14 +408,12 @@ class PointCloudExplainer(BaseExplainer):
                     distances.append(res)
 
         else:
-            dist_mode = self.config.distance_mode  # type: ignore[union-attr]
+            dist_mode = cfg.distance_mode  # type: ignore[union-attr]
             raise ValueError(f"Invalid distance_mode: {dist_mode}")
 
         # --------------------------------------------------
         # Step 5: Distance Validation, Weights, & Surrogate Fitting
         # --------------------------------------------------
-        cfg = self.config
-
         # Validate distances and filter out non-finite (inf/NaN) values
         logger.info("Validating perturbation distances...")
         distances_raw = np.array(distances, dtype=float)
@@ -402,7 +432,7 @@ class PointCloudExplainer(BaseExplainer):
             )
             logger.error(error_msg)
             raise ValueError(error_msg)
-        elif valid_ratio < min_valid_ratio:
+        if valid_ratio < min_valid_ratio:
             logger.warning(
                 "Low valid perturbation ratio. Only %.1f%% succeeded (%d/%d). "
                 "Training surrogate model with reduced sample size, which may "
@@ -424,8 +454,24 @@ class PointCloudExplainer(BaseExplainer):
         else:
             output_np = np.asarray(output_probs)
 
-        y_target_raw = output_np[:, pred]
-        x_matrix_raw = cluster_masks  # Shape: (num_perturbations, num_clusters)
+        if output_np.size == 0 or output_np.ndim < 2:
+            raise ValueError(
+                f"Expected 2D output probabilities, got shape {output_np.shape}."
+            )
+
+        pred_idx = (
+            int(np.asarray(pred).item())
+            if isinstance(pred, (int, np.integer, torch.Tensor))
+            else int(pred)
+        )
+        if pred_idx < 0 or pred_idx >= output_np.shape[1]:
+            raise ValueError(
+                f"Predicted class index {pred_idx} is out of bounds for "
+                f"output shape {output_np.shape}."
+            )
+
+        y_target_raw = output_np[:, pred_idx]
+        x_matrix_raw = np.asarray(cluster_masks)
 
         # Filter features and targets cleanly using the validity mask
         x_valid = x_matrix_raw[valid_mask]
