@@ -392,13 +392,21 @@ class ImageClassificationExplainer(BaseExplainer):
                 )
                 current_representation = np.asarray(perturbed_embedding)
 
-            res = calculate_distance(
-                metric=dist_type,
-                source=base_representation,
-                target=current_representation,
-                return_p_value=return_p_val,
-                n_bootstrap=n_bootstrap,
-            )
+            base_arr = np.asarray(base_representation)
+            curr_arr = np.asarray(current_representation)
+            if base_arr.size == 0 or curr_arr.size == 0:
+                res: Any = (
+                    (float("nan"), float("nan")) if return_p_val else float("nan")
+                )
+            else:
+                res = calculate_distance(
+                    metric=dist_type,
+                    source=base_arr,
+                    target=curr_arr,
+                    return_p_value=return_p_val,
+                    n_bootstrap=n_bootstrap,
+                )
+
             if isinstance(res, tuple):
                 p_val, dist = res
                 p_values.append(p_val)
@@ -446,8 +454,8 @@ class ImageClassificationExplainer(BaseExplainer):
             else self.config.class_of_interest  # type: ignore[union-attr]
         )
         transform_fn = self.state.transform_fn
-        mean = self.state.classification_model.preprocess_fn.mean  # type: ignore[union-attr]
-        std = self.state.classification_model.preprocess_fn.std  # type: ignore[union-attr]
+        mean = getattr(transform_fn, "mean", None)
+        std = getattr(transform_fn, "std", None)
 
         denormalize = bool(self.config.use_model_preprocess)  # type: ignore[union-attr]
 
@@ -474,12 +482,36 @@ class ImageClassificationExplainer(BaseExplainer):
             else top_preds.indices[0].item()
         )
 
-        # Log top predictions
-        categories = self.state.classification_model.weights.meta["categories"]
-        for prob, idx in zip(top_preds.values, top_preds.indices, strict=False):
-            logger.info(f"Prediction: {categories[idx]}: {prob.item():.4f}")
+        # Log top predictions safely across built-in and custom models
+        raw_categories = getattr(self.state.classification_model, "categories", None)
+        if raw_categories is None:
+            weights_obj = getattr(self.state.classification_model, "weights", None)
+            meta_obj = getattr(weights_obj, "meta", None)
+            if isinstance(meta_obj, dict):
+                raw_categories = meta_obj.get("categories")
 
-        logger.info(f"Explaining Class: {categories[class_to_explain]}")
+        for prob, idx in zip(top_preds.values, top_preds.indices, strict=False):
+            idx_int = int(idx.item())
+            try:
+                label = (
+                    raw_categories[idx_int]
+                    if raw_categories is not None
+                    else str(idx_int)
+                )
+            except (TypeError, IndexError, KeyError):
+                label = str(idx_int)
+            logger.info(f"Prediction: {label}: {prob.item():.4f}")
+
+        explained_idx = int(class_to_explain)
+        try:
+            explained_label = (
+                raw_categories[explained_idx]
+                if raw_categories is not None
+                else str(explained_idx)
+            )
+        except (TypeError, IndexError, KeyError):
+            explained_label = str(explained_idx)
+        logger.info(f"Explaining Class: {explained_label}")
 
         # Prepare base image for perturbation
         base_image_numpy = tensor_to_numpy_image(
