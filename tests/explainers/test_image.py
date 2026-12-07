@@ -2675,7 +2675,7 @@ def test_image_generation_explain_filters_non_finite_distances(
     )
 
     mock_calc_dist.return_value = 0.2
-    mock_normalizer.min_max.return_value = [("v", 0.5)] * 3
+    mock_normalizer.min_max.return_value = [("v", 0.5), ("v", 1.5)]
     mock_trainer.compute_weights.return_value = np.ones(2)
     mock_surrogate = MagicMock()
     mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
@@ -2710,7 +2710,7 @@ def test_image_generation_explain_raises_when_all_distances_non_finite(
     mock_factory: MagicMock,
     mock_trainer: MagicMock,
 ) -> None:
-    """Raise ValueError when every image distance is non-finite."""
+    """Raise ValueError when every input/output distance pair is non-finite."""
     distances = np.array([np.inf, np.inf])
     prompts = ["p1", "p2"]
     masks = [[1, 0], [0, 1]]
@@ -2727,7 +2727,9 @@ def test_image_generation_explain_raises_when_all_distances_non_finite(
 
     with pytest.raises(
         ValueError,
-        match=re.escape("All perturbations failed (0 valid images)"),
+        match=re.escape(
+            "All perturbations failed (0 valid input/output distance pairs)"
+        ),
     ):
         ImageGenerationAndEditingExplainer.explain(
             explainer, instance="a short descriptive prompt here"
@@ -2765,7 +2767,7 @@ def test_image_generation_explain_warns_on_low_valid_ratio(
     explainer.config.min_valid_ratio = 0.5
 
     mock_calc_dist.return_value = 0.2
-    mock_normalizer.min_max.return_value = [("v", 0.5)] * 3
+    mock_normalizer.min_max.return_value = [("v", 0.5)]
     mock_trainer.compute_weights.return_value = np.ones(1)
     mock_surrogate = MagicMock()
     mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
@@ -2851,7 +2853,7 @@ def test_image_generation_explain_empty_text_embedding_fallback(
     mock_factory: MagicMock,
     mock_trainer: MagicMock,
 ) -> None:
-    """Use distance 1.0 when text embeddings are empty arrays."""
+    """Raise ValueError when empty text embeddings yield NaN input distances."""
     distances = np.array([0.5, 0.6])
     prompts = ["p1", "p2"]
     masks = [[1, 0], [0, 1]]
@@ -2861,26 +2863,19 @@ def test_image_generation_explain_empty_text_embedding_fallback(
         masks=masks,
         prompts=prompts,
     )
-    # Empty embeddings trigger the size==0 fallback branch
     explainer.state.text_embedding_model.encode.return_value = np.array([])
-
-    mock_calc_dist.return_value = 0.2  # should not be needed for empty embeds
-    mock_normalizer.min_max.return_value = [("v", 0.5)] * 2
-    mock_trainer.compute_weights.return_value = np.ones(2)
-    mock_surrogate = MagicMock()
-    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
-    mock_surrogate.predict.return_value = np.array([0.5, 0.6])
-    mock_factory.create.return_value = mock_surrogate
-    mock_metrics.calculate.return_value = MagicMock()
     mock_csv.return_value = "/tmp/out.csv"
 
-    result = ImageGenerationAndEditingExplainer.explain(
-        explainer, instance="a short descriptive prompt here"
-    )
-    assert result is not None
-    # text distances should be 1.0 fallback
-    text_dists = [d for _, d in result.raw_data["text_distances"]]
-    assert text_dists == pytest.approx([1.0, 1.0])
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "All perturbations failed (0 valid input/output distance pairs)"
+        ),
+    ):
+        ImageGenerationAndEditingExplainer.explain(
+            explainer, instance="a short descriptive prompt here"
+        )
+    mock_calc_dist.assert_not_called()
 
 
 @patch("xwhy.explainers.image.calculate_distance")
@@ -2923,63 +2918,6 @@ def test_compute_distances_failed_entries_append_nan_p_values(
     assert np.isnan(p_values[0])
     assert np.isnan(p_values[1])
     assert p_values[2] == pytest.approx(0.05)
-
-
-@patch("xwhy.explainers.image.SurrogateTrainer")
-@patch("xwhy.explainers.image.SurrogateFactory")
-@patch("xwhy.explainers.image.RegressionMetrics")
-@patch("xwhy.explainers.image.calculate_distance")
-@patch("xwhy.explainers.image.DistanceNormalizer")
-@patch("xwhy.explainers.image.save_data_to_pickle")
-@patch("xwhy.explainers.image.save_perturbation_data_to_csv")
-def test_image_generation_empty_text_embedding_with_p_values(
-    mock_csv: MagicMock,
-    mock_pickle: MagicMock,
-    mock_normalizer: MagicMock,
-    mock_calc_dist: MagicMock,
-    mock_metrics: MagicMock,
-    mock_factory: MagicMock,
-    mock_trainer: MagicMock,
-) -> None:
-    """Append NaN text p-values when embeddings are empty and return_p_value.
-
-    Covers the ``if return_p_val`` body inside the empty-embedding branch
-    (line ~1510).
-    """
-    distances = np.array([0.5, 0.6])
-    prompts = ["p1", "p2"]
-    masks = [[1, 0], [0, 1]]
-    explainer = _make_generation_distance_explainer(
-        num_perturbations=2,
-        distances=distances,
-        masks=masks,
-        prompts=prompts,
-    )
-    explainer.config.return_p_value = True
-    explainer.state.text_embedding_model.encode.return_value = np.array([])
-    # Empty image p_values list covers 1668->1671 (skip image_p_values store)
-    explainer._compute_perturbation_distances = MagicMock(return_value=(distances, []))
-
-    mock_calc_dist.return_value = 0.2
-    mock_normalizer.min_max.return_value = [("v", 0.5)] * 2
-    mock_trainer.compute_weights.return_value = np.ones(2)
-    mock_surrogate = MagicMock()
-    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
-    mock_surrogate.predict.return_value = np.array([0.5, 0.6])
-    mock_factory.create.return_value = mock_surrogate
-    mock_metrics.calculate.return_value = MagicMock()
-    mock_csv.return_value = "/tmp/out.csv"
-
-    result = ImageGenerationAndEditingExplainer.explain(
-        explainer, instance="a short descriptive prompt here"
-    )
-
-    assert "image_p_values" not in result.raw_data
-    assert "text_p_values" in result.raw_data
-    assert len(result.raw_data["text_p_values"]) == 2
-    assert np.all(np.isnan(result.raw_data["text_p_values"]))
-    text_dists = [d for _, d in result.raw_data["text_distances"]]
-    assert text_dists == pytest.approx([1.0, 1.0])
 
 
 @patch("xwhy.explainers.image.SurrogateTrainer")
@@ -3304,3 +3242,278 @@ def test_generation_init_fill_norms_true_branch(
 
     model.fill_norms.assert_called_with(force=True)
     assert exp.state.text_embedding_model is mock_embedder
+
+
+@patch("xwhy.explainers.image.calculate_distance")
+@patch("xwhy.explainers.image.load_image_as_tensor")
+def test_compute_distances_corrupt_image_appends_nan(
+    mock_load: Mock,
+    mock_calc_dist: Mock,
+    tmp_path: Path,
+    mock_dependencies: Any,  # noqa: ANN401
+) -> None:
+    """Record NaN distance and p-value when loading a generated image fails."""
+    corrupt_path = tmp_path / "corrupt.png"
+    corrupt_path.write_bytes(b"not a real png")
+    base_path = tmp_path / "base.png"
+    Image.new("RGB", (8, 8), color="red").save(base_path)
+
+    mock_load.side_effect = [
+        (None, np.ones((8, 8, 3))),
+        OSError("truncated image file"),
+    ]
+    mock_calc_dist.return_value = (0.02, 0.5)
+
+    exp = ImageGenerationAndEditingExplainer(
+        use_image_embedding_model=False,
+        return_p_value=True,
+        n_bootstrap=10,
+    )
+    distances, p_values = exp._compute_perturbation_distances(
+        input_image_path=str(base_path),
+        generated_images=[(True, str(corrupt_path))],
+        prompts=["corrupt prompt"],
+        display_image=False,
+        output_dir=str(tmp_path),
+    )
+
+    assert len(distances) == 1
+    assert np.isnan(distances[0])
+    assert len(p_values) == 1
+    assert np.isnan(p_values[0])
+
+
+@patch("xwhy.explainers.image.SurrogateTrainer")
+@patch("xwhy.explainers.image.SurrogateFactory")
+@patch("xwhy.explainers.image.RegressionMetrics")
+@patch("xwhy.explainers.image.calculate_distance")
+@patch("xwhy.explainers.image.DistanceNormalizer")
+@patch("xwhy.explainers.image.save_data_to_pickle")
+@patch("xwhy.explainers.image.save_perturbation_data_to_csv")
+def test_image_generation_explain_failed_perturbation_empty_path(
+    mock_csv: MagicMock,
+    mock_pickle: MagicMock,
+    mock_normalizer: MagicMock,
+    mock_calc_dist: MagicMock,
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+) -> None:
+    """Store empty string for failed perturbation image and filter it out."""
+    distances = np.array([0.4, np.inf])
+    prompts = ["p1", "p2"]
+    masks = [[1, 0], [0, 1]]
+    explainer = _make_generation_distance_explainer(
+        num_perturbations=2,
+        distances=distances,
+        masks=masks,
+        prompts=prompts,
+    )
+    explainer._generate_images = MagicMock(
+        side_effect=[
+            [(True, "/tmp/base.png")],
+            [(True, "/tmp/ok.png"), (False, "/tmp/failed.png")],
+        ]
+    )
+
+    mock_calc_dist.return_value = 0.2
+    mock_normalizer.min_max.return_value = [("/tmp/ok.png", 0.4)]
+    mock_trainer.compute_weights.return_value = np.ones(1)
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([0.4])
+    mock_factory.create.return_value = mock_surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+    mock_csv.return_value = "/tmp/out.csv"
+
+    result = ImageGenerationAndEditingExplainer.explain(
+        explainer,
+        instance="a short descriptive prompt here",
+        fidelity_plot=False,
+    )
+
+    assert result.raw_data["perturbed_outputs"] == ["/tmp/ok.png", ""]
+    assert len(result.raw_data["y_target"]) == 1
+
+
+@patch("xwhy.explainers.image.calculate_distance")
+@patch("xwhy.explainers.image.load_image_as_tensor")
+def test_compute_distances_corrupt_image_without_p_value(
+    mock_load: Mock,
+    mock_calc_dist: Mock,
+    tmp_path: Path,
+    mock_dependencies: Any,  # noqa: ANN401
+) -> None:
+    """Record NaN distance without p-value when loading a corrupt image fails."""
+    corrupt_path = tmp_path / "corrupt_no_pval.png"
+    corrupt_path.write_bytes(b"not a real png")
+    base_path = tmp_path / "base_no_pval.png"
+    Image.new("RGB", (8, 8), color="red").save(base_path)
+
+    mock_load.side_effect = [
+        (None, np.ones((8, 8, 3))),
+        OSError("truncated image file"),
+    ]
+    mock_calc_dist.return_value = 0.5
+
+    exp = ImageGenerationAndEditingExplainer(
+        use_image_embedding_model=False,
+        return_p_value=False,
+    )
+    distances, p_values = exp._compute_perturbation_distances(
+        input_image_path=str(base_path),
+        generated_images=[(True, str(corrupt_path))],
+        prompts=["corrupt prompt"],
+        display_image=False,
+        output_dir=str(tmp_path),
+    )
+
+    assert len(distances) == 1
+    assert np.isnan(distances[0])
+    assert p_values == []
+
+
+@patch("xwhy.explainers.image.SurrogateTrainer")
+@patch("xwhy.explainers.image.SurrogateFactory")
+@patch("xwhy.explainers.image.RegressionMetrics")
+@patch("xwhy.explainers.image.calculate_distance")
+@patch("xwhy.explainers.image.DistanceNormalizer")
+@patch("xwhy.explainers.image.save_data_to_pickle")
+@patch("xwhy.explainers.image.save_perturbation_data_to_csv")
+def test_image_generation_explain_stores_image_p_values(
+    mock_csv: MagicMock,
+    mock_pickle: MagicMock,
+    mock_normalizer: MagicMock,
+    mock_calc_dist: MagicMock,
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+) -> None:
+    """Store filtered image_p_values when p_values list is non-empty."""
+    distances = np.array([0.5, 0.8])
+    prompts = ["p1", "p2"]
+    masks = [[1, 0], [0, 1]]
+    image_p_values = [0.02, 0.04]
+    explainer = _make_generation_distance_explainer(
+        num_perturbations=2,
+        distances=distances,
+        masks=masks,
+        prompts=prompts,
+    )
+    explainer.config.return_p_value = True
+    explainer._compute_perturbation_distances = MagicMock(
+        return_value=(distances, image_p_values)
+    )
+
+    mock_calc_dist.return_value = 0.2
+    mock_normalizer.min_max.return_value = [("v", 0.5), ("v", 0.8)]
+    mock_trainer.compute_weights.return_value = np.ones(2)
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([0.5, 0.8])
+    mock_factory.create.return_value = mock_surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+    mock_csv.return_value = "/tmp/out.csv"
+
+    result = ImageGenerationAndEditingExplainer.explain(
+        explainer,
+        instance="a short descriptive prompt here",
+        fidelity_plot=False,
+    )
+
+    assert "image_p_values" in result.raw_data
+    assert list(result.raw_data["image_p_values"]) == pytest.approx([0.02, 0.04])
+
+
+@patch("xwhy.explainers.image.SurrogateTrainer")
+@patch("xwhy.explainers.image.SurrogateFactory")
+@patch("xwhy.explainers.image.RegressionMetrics")
+@patch("xwhy.explainers.image.calculate_distance")
+@patch("xwhy.explainers.image.DistanceNormalizer")
+@patch("xwhy.explainers.image.save_data_to_pickle")
+@patch("xwhy.explainers.image.save_perturbation_data_to_csv")
+def test_image_generation_explain_skips_p_values_when_disabled(
+    mock_csv: MagicMock,
+    mock_pickle: MagicMock,
+    mock_normalizer: MagicMock,
+    mock_calc_dist: MagicMock,
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+) -> None:
+    """Skip storing p-values when return_p_value is explicitly False."""
+    distances = np.array([0.5, 0.8])
+    prompts = ["p1", "p2"]
+    masks = [[1, 0], [0, 1]]
+    explainer = _make_generation_distance_explainer(
+        num_perturbations=2,
+        distances=distances,
+        masks=masks,
+        prompts=prompts,
+    )
+    explainer.config.return_p_value = False
+
+    mock_calc_dist.return_value = 0.2
+    mock_normalizer.min_max.return_value = [("v", 0.5), ("v", 0.8)]
+    mock_trainer.compute_weights.return_value = np.ones(2)
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([0.5, 0.8])
+    mock_factory.create.return_value = mock_surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+    mock_csv.return_value = "/tmp/out.csv"
+
+    result = ImageGenerationAndEditingExplainer.explain(
+        explainer,
+        instance="a short descriptive prompt here",
+        fidelity_plot=False,
+    )
+
+    assert "image_p_values" not in result.raw_data
+    assert "text_p_values" not in result.raw_data
+
+
+@patch("xwhy.explainers.image.SurrogateTrainer")
+@patch("xwhy.explainers.image.SurrogateFactory")
+@patch("xwhy.explainers.image.RegressionMetrics")
+@patch("xwhy.explainers.image.calculate_distance")
+@patch("xwhy.explainers.image.DistanceNormalizer")
+@patch("xwhy.explainers.image.save_data_to_pickle")
+@patch("xwhy.explainers.image.save_perturbation_data_to_csv")
+def test_image_generation_empty_text_embedding_with_p_values(
+    mock_csv: MagicMock,
+    mock_pickle: MagicMock,
+    mock_normalizer: MagicMock,
+    mock_calc_dist: MagicMock,
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+) -> None:
+    """Skip storing image_p_values when return_p_value=True and p_values is empty."""
+    distances = np.array([0.5, 0.6])
+    prompts = ["p1", "p2"]
+    masks = [[1, 0], [0, 1]]
+    explainer = _make_generation_distance_explainer(
+        num_perturbations=2,
+        distances=distances,
+        masks=masks,
+        prompts=prompts,
+    )
+    explainer.config.return_p_value = True
+    explainer._compute_perturbation_distances = MagicMock(return_value=(distances, []))
+
+    mock_calc_dist.return_value = 0.2
+    mock_normalizer.min_max.return_value = [("v", 0.5), ("v", 0.6)]
+    mock_trainer.compute_weights.return_value = np.ones(2)
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([0.5, 0.6])
+    mock_factory.create.return_value = mock_surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+    mock_csv.return_value = "/tmp/out.csv"
+
+    result = ImageGenerationAndEditingExplainer.explain(
+        explainer, instance="a short descriptive prompt here"
+    )
+
+    assert "image_p_values" not in result.raw_data
