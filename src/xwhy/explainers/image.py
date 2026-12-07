@@ -392,13 +392,21 @@ class ImageClassificationExplainer(BaseExplainer):
                 )
                 current_representation = np.asarray(perturbed_embedding)
 
-            res = calculate_distance(
-                metric=dist_type,
-                source=base_representation,
-                target=current_representation,
-                return_p_value=return_p_val,
-                n_bootstrap=n_bootstrap,
-            )
+            base_arr = np.asarray(base_representation)
+            curr_arr = np.asarray(current_representation)
+            if base_arr.size == 0 or curr_arr.size == 0:
+                res: Any = (
+                    (float("nan"), float("nan")) if return_p_val else float("nan")
+                )
+            else:
+                res = calculate_distance(
+                    metric=dist_type,
+                    source=base_arr,
+                    target=curr_arr,
+                    return_p_value=return_p_val,
+                    n_bootstrap=n_bootstrap,
+                )
+
             if isinstance(res, tuple):
                 p_val, dist = res
                 p_values.append(p_val)
@@ -446,8 +454,8 @@ class ImageClassificationExplainer(BaseExplainer):
             else self.config.class_of_interest  # type: ignore[union-attr]
         )
         transform_fn = self.state.transform_fn
-        mean = self.state.classification_model.preprocess_fn.mean  # type: ignore[union-attr]
-        std = self.state.classification_model.preprocess_fn.std  # type: ignore[union-attr]
+        mean = getattr(transform_fn, "mean", None)
+        std = getattr(transform_fn, "std", None)
 
         denormalize = bool(self.config.use_model_preprocess)  # type: ignore[union-attr]
 
@@ -474,12 +482,36 @@ class ImageClassificationExplainer(BaseExplainer):
             else top_preds.indices[0].item()
         )
 
-        # Log top predictions
-        categories = self.state.classification_model.weights.meta["categories"]
-        for prob, idx in zip(top_preds.values, top_preds.indices, strict=False):
-            logger.info(f"Prediction: {categories[idx]}: {prob.item():.4f}")
+        # Log top predictions safely across built-in and custom models
+        raw_categories = getattr(self.state.classification_model, "categories", None)
+        if raw_categories is None:
+            weights_obj = getattr(self.state.classification_model, "weights", None)
+            meta_obj = getattr(weights_obj, "meta", None)
+            if isinstance(meta_obj, dict):
+                raw_categories = meta_obj.get("categories")
 
-        logger.info(f"Explaining Class: {categories[class_to_explain]}")
+        for prob, idx in zip(top_preds.values, top_preds.indices, strict=False):
+            idx_int = int(idx.item())
+            try:
+                label = (
+                    raw_categories[idx_int]
+                    if raw_categories is not None
+                    else str(idx_int)
+                )
+            except (TypeError, IndexError, KeyError):
+                label = str(idx_int)
+            logger.info(f"Prediction: {label}: {prob.item():.4f}")
+
+        explained_idx = int(class_to_explain)
+        try:
+            explained_label = (
+                raw_categories[explained_idx]
+                if raw_categories is not None
+                else str(explained_idx)
+            )
+        except (TypeError, IndexError, KeyError):
+            explained_label = str(explained_idx)
+        logger.info(f"Explaining Class: {explained_label}")
 
         # Prepare base image for perturbation
         base_image_numpy = tensor_to_numpy_image(
@@ -1347,7 +1379,18 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
                     p_values.append(float("nan"))
                 continue
 
-            _, current_image = load_image_as_tensor(image_path=img_path)
+            try:
+                _, current_image = load_image_as_tensor(image_path=img_path)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to load generated image '%s' (possibly corrupt): %s",
+                    img_path,
+                    exc,
+                )
+                distances.append(float("nan"))
+                if return_p_val:
+                    p_values.append(float("nan"))
+                continue
             current_representation = current_image
 
             if use_embedding:
@@ -1427,7 +1470,7 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
             instance: Text description for image generation or editing.
             input_image_path: The input object to explain.
             output_dir: Custom directory to save outputs.
-            normalization_method : Method used to normalize text similarities.
+            normalization_method: Method used to normalize text similarities.
             seed: Random seed for reproducibility.
             display_perturbation_images: Whether to show the generated perturbation
                 images.
@@ -1549,8 +1592,12 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
             **kwargs,
         )
 
+        perturbed_image_paths: list[str] = [
+            img_path if success else "" for success, img_path in generated_images
+        ]
+
         logger.info(
-            "Computing %s distances between images...",
+            "Computing %s distances between images (output distance)...",
             self.config.image_distance_type,  # type: ignore[union-attr]
         )
         image_distances, p_values = self._compute_perturbation_distances(
@@ -1562,7 +1609,7 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
         )
 
         logger.info(
-            "Computing %s distances between texts...",
+            "Computing %s distances between texts (input distance)...",
             self.config.text_distance_type,  # type: ignore[union-attr]
         )
 
@@ -1570,7 +1617,7 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
         if text_embedder is None:
             raise RuntimeError("Text embedding model is not initialized.")
 
-        text_distances: list[tuple[str, float]] = []
+        input_text_distances: list[tuple[str, float]] = []
         text_p_values: list[float] = []
 
         return_p_val = getattr(self.config, "return_p_value", False)
@@ -1580,81 +1627,71 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
             == DistanceType.WMD
         )
 
-        base_text_representation = np.empty(0)
-        if not is_wmd:
-            base_text_representation = text_embedder.encode(normalized_prompt)  # type: ignore[assignment]
+        base_text_representation = (
+            None if is_wmd else text_embedder.encode(normalized_prompt)
+        )
 
-        for text in perturbed_texts:
+        for perturbed_text in perturbed_texts:
+            # 1. Input distance D(x_0, x_i) -> surrogate sample weights
             if is_wmd:
                 res = calculate_distance(
                     metric=DistanceType.WMD,
                     source=normalized_prompt,
-                    target=text,
+                    target=perturbed_text,
                     model=text_embedder.model,
                     return_p_value=return_p_val,
                     n_bootstrap=n_bootstrap,
                 )
             else:
-                current_text_representation = text_embedder.encode(text)
+                current_text_representation = text_embedder.encode(perturbed_text)
 
                 if (
-                    base_text_representation.size == 0
+                    base_text_representation is None
+                    or base_text_representation.size == 0  # type: ignore[attr-defined]
                     or current_text_representation.size == 0  # type: ignore[attr-defined]
                 ):
-                    text_distances.append((text, 1.0))
-                    if return_p_val:
-                        text_p_values.append(float("nan"))
-                    continue
-
-                res = calculate_distance(
-                    metric=self.config.text_distance_type,  # type: ignore[union-attr]
-                    source=base_text_representation,
-                    target=current_text_representation,
-                    mode="spatial",
-                    return_p_value=return_p_val,
-                    n_bootstrap=n_bootstrap,
-                )
+                    res = (float("nan"), float("nan")) if return_p_val else float("nan")
+                else:
+                    res = calculate_distance(
+                        metric=self.config.text_distance_type,  # type: ignore[union-attr]
+                        source=base_text_representation,
+                        target=current_text_representation,
+                        mode="spatial",
+                        return_p_value=return_p_val,
+                        n_bootstrap=n_bootstrap,
+                    )
 
             if isinstance(res, tuple):
                 p_val, dist_val = res
-                text_p_values.append(p_val)
-                text_distances.append((text, float(dist_val)))
+                text_p_values.append(float(p_val))
+                input_text_distances.append((perturbed_text, float(dist_val)))
             else:
-                text_distances.append((text, float(res)))
+                input_text_distances.append((perturbed_text, float(res)))
 
-        logger.info("Normalizing similarities...")
-        sims = DistanceNormalizer.min_max(
-            scores=text_distances,
-            mode=normalization_method,
+        # Peer-to-peer validity: keep index i only when both text (input)
+        # distance and image (output) distance are finite.
+        logger.info("Validating input text and output image perturbation distances...")
+        text_distances_raw = np.array(
+            [dist for _, dist in input_text_distances], dtype=float
         )
+        image_distances_raw = np.array(image_distances, dtype=float)
 
-        # ---------------------------------------------------------
-        # Surrogate Model Training Inputs & Targets setup:
-        # X: Matrix indicating word presence/absence in perturbations.
-        # Y: The change/distance in the generated output images.
-        # Weights: Derived from textual distance (text_distances/sims).
-        # ---------------------------------------------------------
-        x_features = np.vstack([np.array(m, dtype=int) for m in binary_masks])
-        y_target_raw = np.array(image_distances, dtype=float)
-        text_distances_raw = np.array([d for _, d in text_distances])
-
-        # Identify valid (non-infinite, non-NaN) distances
-        valid_mask = np.isfinite(y_target_raw)
+        valid_mask = np.isfinite(text_distances_raw) & np.isfinite(image_distances_raw)
         valid_count = int(np.sum(valid_mask))
-        total_count = len(y_target_raw)
+        total_count = len(valid_mask)
         valid_ratio = valid_count / total_count
 
-        # Check validity threshold and warn if insufficient
         min_valid_ratio = self.config.min_valid_ratio  # type: ignore[union-attr]
 
         if valid_count == 0:
             error_msg = (
-                "All perturbations failed (0 valid images). Cannot fit the surrogate "
-                "model with an empty dataset. Aborting explanation."
+                "All perturbations failed (0 valid input/output distance pairs). "
+                "Cannot fit the surrogate model with an empty dataset. "
+                "Aborting explanation."
             )
             logger.error(error_msg)
             raise ValueError(error_msg)
-        elif valid_ratio < min_valid_ratio:
+        if valid_ratio < min_valid_ratio:
             logger.warning(
                 "Low valid perturbation ratio. Only %.1f%% succeeded (%d/%d). "
                 "Training surrogate model with reduced sample size, which may "
@@ -1664,10 +1701,28 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
                 total_count,
             )
 
-        # Filter all arrays to drop failed evaluations cleanly
-        x_valid = x_features[valid_mask]
-        y_valid = y_target_raw[valid_mask]
+        valid_indices = np.where(valid_mask)[0]
+        valid_input_text_distances = [input_text_distances[i] for i in valid_indices]
         text_distances_valid = text_distances_raw[valid_mask]
+        image_distances_valid = image_distances_raw[valid_mask]
+
+        logger.info("Normalizing output image distances for surrogate target...")
+        output_image_scores: list[tuple[str, float]] = [
+            (perturbed_image_paths[i], float(image_distances_raw[i]))
+            for i in valid_indices
+        ]
+        sims = DistanceNormalizer.min_max(
+            scores=output_image_scores,
+            mode=normalization_method,
+        )
+
+        # X: Binary feature matrix for valid perturbations.
+        # Y: Normalized output distance target from generated images.
+        # Weights: Computed from valid input text distances.
+        x_valid = np.vstack(
+            [np.array(binary_masks[i], dtype=int) for i in valid_indices]
+        )
+        y_valid = np.array([sim for _, sim in sims], dtype=float)
 
         if self.config.use_best_surrogate:  # type: ignore[union-attr]
             logger.info(
@@ -1682,6 +1737,7 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
                 epsilon=self.config.epsilon,  # type: ignore[union-attr]
                 kernel_width=self.config.kernel_width,  # type: ignore[union-attr]
                 ridge_alpha=self.config.ridge_alpha,  # type: ignore[union-attr]
+                normalize_distances=False,
             )
             logger.info(
                 "Optimization complete. Selected surrogate model: "
@@ -1696,7 +1752,6 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
                 method.value,
             )
 
-        # Compute weights using ONLY the valid text distances
         weights = SurrogateTrainer.compute_weights(
             method=method,
             distances=text_distances_valid,
@@ -1711,7 +1766,6 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
             ridge_alpha=self.config.ridge_alpha,  # type: ignore[union-attr]
         )
 
-        # Fit the surrogate using strictly valid data
         surrogate.fit(x_valid, y_valid, weights)
 
         coeffs = surrogate.coefficients()
@@ -1736,7 +1790,7 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
             responses=perturbed_texts,
             perturbations=binary_masks,
             image_distances=image_distances,
-            text_distances=text_distances,
+            text_distances=input_text_distances,
             sims=sims,
             normalization_method=normalization_method,
             normalized_prompt=normalized_prompt,
@@ -1748,15 +1802,19 @@ class ImageGenerationAndEditingExplainer(BaseExplainer):
         csv_path = save_perturbation_data_to_csv(
             perturbations=binary_masks,  # type: ignore[arg-type]
             similarities=sims,
-            text_distances=text_distances,
+            text_distances=valid_input_text_distances,
             output_path=os.path.join(output_dir, f"perturbation_data_{method}.csv"),
         )
 
-        raw_data = {
+        raw_data: dict[str, Any] = {
             "prompt": normalized_prompt,
             "csv_output_path": csv_path,
-            "perturbed_texts": perturbed_texts,
-            "text_distances": text_distances,
+            "perturbed_inputs": perturbed_texts,
+            "perturbed_outputs": perturbed_image_paths,
+            "input_perturbed_text_distances": valid_input_text_distances,
+            "input_perturbed_text_valid_distances": text_distances_valid,
+            "output_perturbed_image_distances": output_image_scores,
+            "output_perturbed_image_valid_distances": image_distances_valid,
             "similarities": sims,
             "weights": weights,
             "y_target": y_valid,

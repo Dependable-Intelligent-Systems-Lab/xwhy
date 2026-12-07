@@ -226,26 +226,6 @@ def test_openai_provider_max_tokens_no_regex_match() -> None:
 
 
 @patch("time.sleep", return_value=None)
-def test_openai_empty_text_response_raises_error(mock_sleep: MagicMock) -> None:
-    """Test RuntimeError is raised when OpenAI returns empty text."""
-    mock_client = MagicMock()
-    mock_response = MagicMock()
-    mock_choice = MagicMock()
-    mock_choice.text = "   \n"
-    mock_response.choices = [mock_choice]
-    mock_client.completions.create.return_value = mock_response
-
-    provider = OpenAIProvider(client=mock_client)
-
-    expected_error = "Received an empty response from the OpenAI API"
-    with pytest.raises(RuntimeError, match=expected_error):
-        provider.answer(prompt="Test empty response", model="gpt-3.5-turbo-instruct")
-
-    mock_client.completions.create.assert_called_once()
-    mock_sleep.assert_not_called()
-
-
-@patch("time.sleep", return_value=None)
 def test_generate_text_exponential_backoff(mock_sleep: MagicMock) -> None:
     """Ensure text generation retries respect exponential backoff caps at 30s."""
     client = MagicMock()
@@ -286,6 +266,35 @@ def test_generate_zero_retries_raises_fallback() -> None:
         match=re.escape("OpenAI text generation failed after max retries."),
     ):
         provider.answer("prompt", max_retries=0)
+
+
+@patch("time.sleep", return_value=None)
+def test_openai_empty_text_response_logs_and_returns_empty(
+    mock_sleep: MagicMock,
+) -> None:
+    """Log an error and return empty string when OpenAI returns empty text."""
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_choice = MagicMock()
+    mock_choice.text = "   \n"
+    mock_response.choices = [mock_choice]
+    mock_client.completions.create.return_value = mock_response
+
+    provider = OpenAIProvider(client=mock_client)
+
+    with patch("xwhy.providers.openai.logger.error") as mock_log_error:
+        result = provider.answer(
+            prompt="Test empty response", model="gpt-3.5-turbo-instruct"
+        )
+
+    assert result == ""
+    mock_log_error.assert_called_once()
+    assert (
+        "Received an empty response from the OpenAI API"
+        in mock_log_error.call_args[0][0]
+    )
+    mock_client.completions.create.assert_called_once()
+    mock_sleep.assert_not_called()
 
 
 # -------------------------------------------------------------------------

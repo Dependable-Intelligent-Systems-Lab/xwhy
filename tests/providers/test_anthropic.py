@@ -155,11 +155,11 @@ def test_anthropic_direct_runtime_error_raises_immediately(
     ],
 )
 @patch("time.sleep", return_value=None)
-def test_anthropic_empty_response_content_raises_error(
+def test_anthropic_empty_response_content_logs_and_returns_empty(
     mock_sleep: MagicMock,
     empty_content: Any,  # noqa: ANN401
 ) -> None:
-    """Test RuntimeError is raised immediately when Anthropic returns empty content.
+    """Log an error and return empty string when Anthropic content is empty.
 
     Covers both an empty content list and a content list whose text
     blocks are whitespace-only after stripping.
@@ -171,12 +171,38 @@ def test_anthropic_empty_response_content_raises_error(
 
     provider = AnthropicProvider(client=mock_client)
 
-    expected_error = "empty response from the Anthropic API"
-    with pytest.raises(RuntimeError, match=expected_error):
-        provider.answer(prompt="Test empty response")
+    with patch("xwhy.providers.anthropic.logger.error") as mock_log_error:
+        result = provider.answer(prompt="Test empty response")
 
+    assert result == ""
+    mock_log_error.assert_called_once()
+    assert (
+        "Received an empty response from the Anthropic API"
+        in mock_log_error.call_args[0][0]
+    )
     mock_client.messages.create.assert_called_once()
     mock_sleep.assert_not_called()
+
+
+def test_anthropic_all_content_blocks_without_text_returns_empty() -> None:
+    """Return empty string when all blocks lack a text attribute."""
+
+    class BlockWithoutText:
+        """Minimal content block that has no text attribute."""
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.content = [BlockWithoutText(), BlockWithoutText()]
+    mock_client.messages.create.return_value = mock_response
+
+    provider = AnthropicProvider(client=mock_client)
+
+    with patch("xwhy.providers.anthropic.logger.error") as mock_log_error:
+        result = provider.answer(prompt="Only non-text blocks")
+
+    assert result == ""
+    mock_log_error.assert_called_once()
+    mock_client.messages.create.assert_called_once()
 
 
 @patch("time.sleep", return_value=None)
@@ -289,30 +315,4 @@ def test_anthropic_content_blocks_without_text_attribute() -> None:
     result = provider.answer(prompt="Mixed content blocks")
 
     assert result == "Visible text"
-    mock_client.messages.create.assert_called_once()
-
-
-def test_anthropic_all_content_blocks_without_text_raises_empty() -> None:
-    """Test that only non-text blocks produce an empty-response error.
-
-    When every block in response.content lacks a text attribute the
-    extracted result is empty and RuntimeError is raised immediately.
-    """
-
-    class BlockWithoutText:
-        """Minimal content block that has no text attribute."""
-
-    mock_client = MagicMock()
-    mock_response = MagicMock()
-    mock_response.content = [BlockWithoutText(), BlockWithoutText()]
-    mock_client.messages.create.return_value = mock_response
-
-    provider = AnthropicProvider(client=mock_client)
-
-    with pytest.raises(
-        RuntimeError,
-        match="empty response from the Anthropic API",
-    ):
-        provider.answer(prompt="Only non-text blocks")
-
     mock_client.messages.create.assert_called_once()

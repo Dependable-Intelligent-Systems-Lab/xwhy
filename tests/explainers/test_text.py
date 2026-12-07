@@ -732,7 +732,7 @@ def test_text_explain_empty_embedding_fallback(
     mock_calc_dist: MagicMock,
     base_explainer: TextExplainer,
 ) -> None:
-    """Use distance 1.0 when embeddings are empty arrays."""
+    """Raise ValueError when all embeddings are empty arrays (NaN distances)."""
     _wire_text_explain_mocks(
         base_explainer,
         mock_calc_dist,
@@ -746,11 +746,11 @@ def test_text_explain_empty_embedding_fallback(
     def mock_predict(texts: Sequence[str]) -> np.ndarray:
         return np.array([1.0] * len(texts))
 
-    result = base_explainer.explain(instance="test", predict_fn=mock_predict)
+    with pytest.raises(
+        ValueError, match=re.escape("All perturbations failed (0 valid distances)")
+    ):
+        base_explainer.explain(instance="test", predict_fn=mock_predict)
 
-    distances = result.raw_data["distances"]
-    assert len(distances) == 2
-    assert np.allclose(distances, 1.0)
     mock_calc_dist.assert_not_called()
 
 
@@ -765,7 +765,7 @@ def test_text_explain_empty_embedding_with_p_values(
     mock_calc_dist: MagicMock,
     base_explainer: TextExplainer,
 ) -> None:
-    """Append NaN p-values when embeddings are empty and return_p_value."""
+    """Raise ValueError with NaN p-values when embeddings are empty and all fail."""
     base_explainer.config.return_p_value = True  # type: ignore[union-attr]
     _wire_text_explain_mocks(
         base_explainer,
@@ -780,10 +780,10 @@ def test_text_explain_empty_embedding_with_p_values(
     def mock_predict(texts: Sequence[str]) -> np.ndarray:
         return np.array([1.0] * len(texts))
 
-    result = base_explainer.explain(instance="test", predict_fn=mock_predict)
-
-    assert "p_values" in result.raw_data
-    assert np.isnan(result.raw_data["p_values"][0])
+    with pytest.raises(
+        ValueError, match=re.escape("All perturbations failed (0 valid distances)")
+    ):
+        base_explainer.explain(instance="test", predict_fn=mock_predict)
 
 
 @patch("xwhy.explainers.text.calculate_distance")
@@ -823,3 +823,70 @@ def test_text_explain_wmd_distance_path(
         kwargs = call.kwargs
         if "metric" in kwargs:
             assert kwargs["metric"] == DistanceType.WMD
+
+
+@patch("xwhy.explainers.text.calculate_distance")
+@patch("xwhy.explainers.text.SurrogateTrainer")
+@patch("xwhy.explainers.text.SurrogateFactory")
+@patch("xwhy.explainers.text.RegressionMetrics")
+def test_text_explain_empty_predictions_raises(
+    mock_metrics: MagicMock,
+    mock_surr_factory: MagicMock,
+    mock_surr_trainer: MagicMock,
+    mock_calc_dist: MagicMock,
+    base_explainer: TextExplainer,
+) -> None:
+    """Raise ValueError when model returns empty predictions for perturbations."""
+    _wire_text_explain_mocks(
+        base_explainer,
+        mock_calc_dist,
+        mock_surr_trainer,
+        mock_surr_factory,
+        mock_metrics,
+        n_samples=2,
+    )
+
+    def mock_predict(texts: Sequence[str]) -> np.ndarray:
+        if list(texts) == ["test"]:
+            return np.array([0.5])
+        return np.array([])
+
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "Black-box model returned empty predictions for perturbed texts."
+        ),
+    ):
+        base_explainer.explain(instance="test", predict_fn=mock_predict)
+
+
+@patch("xwhy.explainers.text.calculate_distance")
+@patch("xwhy.explainers.text.SurrogateTrainer")
+@patch("xwhy.explainers.text.SurrogateFactory")
+@patch("xwhy.explainers.text.RegressionMetrics")
+def test_text_explain_class_index_out_of_bounds_raises(
+    mock_metrics: MagicMock,
+    mock_surr_factory: MagicMock,
+    mock_surr_trainer: MagicMock,
+    mock_calc_dist: MagicMock,
+    base_explainer: TextExplainer,
+) -> None:
+    """Raise ValueError when class_index is outside 2D prediction columns."""
+    _wire_text_explain_mocks(
+        base_explainer,
+        mock_calc_dist,
+        mock_surr_trainer,
+        mock_surr_factory,
+        mock_metrics,
+        n_samples=2,
+    )
+
+    def mock_predict_2d(texts: Sequence[str]) -> np.ndarray:
+        return np.array([[0.2, 0.8] for _ in texts])
+
+    with pytest.raises(ValueError, match="out of bounds for prediction shape"):
+        base_explainer.explain(
+            instance="test",
+            predict_fn=mock_predict_2d,
+            class_index=5,
+        )

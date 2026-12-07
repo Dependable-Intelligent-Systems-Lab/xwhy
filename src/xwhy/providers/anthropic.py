@@ -98,7 +98,7 @@ class AnthropicProvider(BaseProvider):
                         "provider-side anomalies."
                     )
                     logger.error(error_message)
-                    raise RuntimeError(error_message)
+                    return ""
 
                 return result_text
 
