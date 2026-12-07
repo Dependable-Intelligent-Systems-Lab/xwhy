@@ -1,12 +1,14 @@
 """Unit tests for tabular explainer implementation."""
 
 import re
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
 from xwhy.core.config import TabularConfig
+from xwhy.distance.types import DistanceType
 from xwhy.explainers.tabular import TabularExplainer
 from xwhy.models.tabular.adapter import TabularModelAdapter
 from xwhy.surrogate.types import SurrogateType
@@ -394,3 +396,178 @@ def test_tabular_explain_tuple_distance_without_p_value_matrix(
     assert "p_values" not in result.raw_data
     # 2 features summed => distance per perturbation is 0.5 + 0.5 = 1.0
     assert np.allclose(result.raw_data["distances"], 1.0)
+
+
+def test_tabular_explain_invalid_instance_shape_or_empty_raises(
+    mock_model: MagicMock,
+) -> None:
+    """Raise ValueError when instance is empty or not 1D."""
+    explainer = TabularExplainer(
+        model=mock_model,
+        num_perturbations=2,
+        num_distribution_samples=3,
+        use_best_surrogate=False,
+        validate_normalization=False,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=re.escape("Instance must be a non-empty 1D array of features."),
+    ):
+        explainer.explain(np.array([]))
+
+    with pytest.raises(
+        ValueError,
+        match=re.escape("Instance must be a non-empty 1D array of features."),
+    ):
+        explainer.explain(np.ones((2, 2)))
+
+
+def test_tabular_explain_uninitialized_model_raises(
+    mock_model: MagicMock,
+) -> None:
+    """Raise RuntimeError when state.model is None."""
+    explainer = TabularExplainer(
+        model=mock_model,
+        num_perturbations=2,
+        num_distribution_samples=3,
+        use_best_surrogate=False,
+        validate_normalization=False,
+    )
+    explainer.state.model = None
+
+    with pytest.raises(
+        RuntimeError, match=re.escape("Tabular model is not initialized.")
+    ):
+        explainer.explain(np.array([0.1, -0.2]))
+
+
+@patch("xwhy.explainers.tabular.SurrogateTrainer")
+@patch("xwhy.explainers.tabular.SurrogateFactory")
+@patch("xwhy.explainers.tabular.RegressionMetrics")
+@patch("xwhy.explainers.tabular.calculate_distance")
+def test_tabular_explain_empty_predictions_and_negative_labels_filtered(
+    mock_calc_dist: MagicMock,
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+) -> None:
+    """Filter rows with empty predictions or negative class labels."""
+    model = MagicMock()
+    model.predict.side_effect = [
+        np.array([]),
+        np.array([-1, -1]),
+        np.array([1, 1]),
+    ]
+
+    explainer = TabularExplainer(
+        model=model,
+        mode="classification",
+        num_perturbations=3,
+        num_distribution_samples=2,
+        use_best_surrogate=False,
+        seed=42,
+        validate_normalization=False,
+        min_valid_ratio=0.1,
+        return_p_value=True,
+        n_bootstrap=10,
+    )
+
+    mock_calc_dist.return_value = (0.05, 0.5)
+    mock_trainer.compute_weights.return_value = np.ones(1)
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([1.0])
+    mock_factory.create.return_value = mock_surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+
+    result = explainer.explain(np.array([0.1, -0.2]), feature_names=("f1", "f2"))
+
+    assert len(result.raw_data["y_target"]) == 1
+    assert result.raw_data["y_target"][0] == pytest.approx(1.0)
+    assert result.raw_data["p_values"].shape == (1, 2)
+    assert np.allclose(result.raw_data["p_values"], 0.05)
+    assert result.feature_list == ["f1", "f2"]
+
+
+def test_tabular_explain_non_positive_sample_counts_raises(
+    mock_model: MagicMock,
+) -> None:
+    """Raise ValueError when sample counts are non-positive."""
+    explainer = TabularExplainer(
+        model=mock_model,
+        num_perturbations=2,
+        num_distribution_samples=3,
+        use_best_surrogate=False,
+        validate_normalization=False,
+    )
+    explainer.config = SimpleNamespace(  # type: ignore[assignment]
+        num_perturbations=0,
+        num_distribution_samples=3,
+        validate_normalization=False,
+        local_noise=0.05,
+        perturbation_noise=0.4,
+        min_valid_ratio=0.5,
+        use_best_surrogate=False,
+        surrogate_type=SurrogateType.LIME,
+        distance_type=DistanceType.WASSERSTEIN,
+        seed=42,
+        kernel_width=0.2,
+        epsilon=1.0,
+        ridge_alpha=1.0,
+        mode="classification",
+        return_p_value=False,
+        n_bootstrap=1000,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "num_perturbations and num_distribution_samples must be positive."
+        ),
+    ):
+        explainer.explain(np.array([0.1, -0.2]))
+
+
+@patch("xwhy.explainers.tabular.SurrogateTrainer")
+@patch("xwhy.explainers.tabular.SurrogateFactory")
+@patch("xwhy.explainers.tabular.RegressionMetrics")
+@patch("xwhy.explainers.tabular.calculate_distance")
+def test_tabular_explain_empty_predictions_without_p_value_matrix(
+    mock_calc_dist: MagicMock,
+    mock_metrics: MagicMock,
+    mock_factory: MagicMock,
+    mock_trainer: MagicMock,
+) -> None:
+    """Skip p_values_matrix assignment when return_p_value is False and preds empty."""
+    model = MagicMock()
+    model.predict.side_effect = [
+        np.array([]),
+        np.array([1, 1]),
+    ]
+
+    explainer = TabularExplainer(
+        model=model,
+        mode="classification",
+        num_perturbations=2,
+        num_distribution_samples=2,
+        use_best_surrogate=False,
+        seed=42,
+        validate_normalization=False,
+        min_valid_ratio=0.1,
+        return_p_value=False,
+    )
+
+    mock_calc_dist.return_value = 0.5
+    mock_trainer.compute_weights.return_value = np.ones(1)
+    mock_surrogate = MagicMock()
+    mock_surrogate.coefficients.return_value = np.array([0.1, 0.2])
+    mock_surrogate.predict.return_value = np.array([1.0])
+    mock_factory.create.return_value = mock_surrogate
+    mock_metrics.calculate.return_value = MagicMock()
+
+    result = explainer.explain(np.array([0.1, -0.2]))
+
+    assert "p_values" not in result.raw_data
+    assert len(result.raw_data["y_target"]) == 1
+    assert result.raw_data["y_target"][0] == pytest.approx(1.0)

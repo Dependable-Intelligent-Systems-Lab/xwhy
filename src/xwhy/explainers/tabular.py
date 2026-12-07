@@ -168,12 +168,24 @@ class TabularExplainer(BaseExplainer):
                 distances, and surrogate coefficients.
 
         Raises:
-            ValueError: If the instance contains out-of-scale values, indicating
-                a lack of standardization.
+            ValueError: If the instance is empty or not 1D, if configuration
+                sample counts are invalid, or if all perturbations fail.
+            RuntimeError: If the tabular model is not initialized.
 
         """
         cfg: TabularConfig = self.config  # type: ignore[assignment]
         instance_arr = np.asarray(instance, dtype=np.float64)
+
+        if instance_arr.ndim != 1 or instance_arr.size == 0:
+            raise ValueError("Instance must be a non-empty 1D array of features.")
+
+        if cfg.num_perturbations <= 0 or cfg.num_distribution_samples <= 0:
+            raise ValueError(
+                "num_perturbations and num_distribution_samples must be positive."
+            )
+
+        if self.state.model is None:
+            raise RuntimeError("Tabular model is not initialized.")
 
         if cfg.validate_normalization and np.abs(np.mean(instance_arr)) > 5.0:
             logger.warning(
@@ -216,12 +228,22 @@ class TabularExplainer(BaseExplainer):
                 samples=cfg.num_distribution_samples,
             )
 
-            preds = self.state.model.predict(sample_dist)  # type: ignore[union-attr]
+            preds = np.asarray(self.state.model.predict(sample_dist))
+            if preds.size == 0:
+                y_target[idx] = float("nan")
+                distances[idx] = float("nan")
+                if p_values_matrix is not None:
+                    p_values_matrix[idx, :] = float("nan")
+                continue
 
             if cfg.mode == "classification":
-                y_target[idx] = np.bincount(preds.astype(int)).argmax()
+                int_preds = preds.astype(int).ravel()
+                if np.any(int_preds < 0):
+                    y_target[idx] = float("nan")
+                else:
+                    y_target[idx] = float(np.bincount(int_preds).argmax())
             else:
-                y_target[idx] = np.mean(preds)
+                y_target[idx] = float(np.mean(preds))
 
             # ==============================
             # Compute distance (per feature)
@@ -243,7 +265,7 @@ class TabularExplainer(BaseExplainer):
                 else:
                     dist_val = res
 
-                dist_total += dist_val
+                dist_total += float(dist_val)
 
             distances[idx] = dist_total
 
@@ -255,9 +277,9 @@ class TabularExplainer(BaseExplainer):
         distances_raw = np.array(distances, dtype=float)
 
         # Identify valid (non-infinite, non-NaN) distances
-        valid_mask = np.isfinite(distances_raw)
+        valid_mask = np.isfinite(distances_raw) & np.isfinite(y_target)
         valid_count = int(np.sum(valid_mask))
-        total_count = len(distances_raw)
+        total_count = len(valid_mask)
         valid_ratio = valid_count / total_count
 
         # Check validity threshold and warn if insufficient
@@ -270,7 +292,7 @@ class TabularExplainer(BaseExplainer):
             )
             logger.error(error_msg)
             raise ValueError(error_msg)
-        elif valid_ratio < min_valid_ratio:
+        if valid_ratio < min_valid_ratio:
             logger.warning(
                 "Low valid perturbation ratio. Only %.1f%% succeeded (%d/%d). "
                 "Training surrogate model with reduced sample size, which may "
@@ -281,9 +303,14 @@ class TabularExplainer(BaseExplainer):
             )
 
         # Filter arrays to drop failed evaluations cleanly
-        x_valid = x_matrix[valid_mask]
-        y_valid = y_target[valid_mask]
+        valid_indices = np.where(valid_mask)[0]
         distances_valid = distances_raw[valid_mask]
+
+        masks_as_arrays: list[np.ndarray] = [
+            np.array(x_matrix[i], dtype=float) for i in valid_indices
+        ]
+        x_valid = np.vstack(masks_as_arrays)
+        y_valid = np.asarray(y_target)[valid_mask]
 
         # Surrogate Training via Framework
         if cfg.use_best_surrogate:
@@ -356,7 +383,7 @@ class TabularExplainer(BaseExplainer):
             metrics=metrics,
             raw_data=raw_data,
             instance=instance_arr,
-            feature_list=feature_names or [],
+            feature_list=list(feature_names) if feature_names is not None else [],
             base_values=0.0,
         )
 
