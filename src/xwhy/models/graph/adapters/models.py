@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, get_args
+from typing import Any, get_args
 
 import networkx as nx
 import numpy as np
@@ -25,9 +25,6 @@ from xwhy.models.graph.adapters.batch_builders import (
 )
 from xwhy.models.graph.graph import nx_graphs_to_graphs_tuple
 from xwhy.utils.graph import _try_import_module
-
-if TYPE_CHECKING:
-    pass
 
 _DEFAULT_INFERENCE_BATCH_SIZE: int = 64
 
