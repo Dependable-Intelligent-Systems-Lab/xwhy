@@ -480,6 +480,7 @@ class GraphExplainer(BaseExplainer):
         valid_masks: np.ndarray,
         predictions: np.ndarray,
         distances: np.ndarray,
+        log_search: bool,
     ) -> SurrogateType:
         """Select the surrogate method deterministically from config and scores.
 
@@ -487,6 +488,8 @@ class GraphExplainer(BaseExplainer):
             valid_masks: Valid perturbation mask matrix.
             predictions: Model prediction vector for valid graphs.
             distances: Distance vector relative to the reference graph.
+            log_search: Whether to emit an info log message when searching for a
+                surrogate.
 
         Returns:
             SurrogateType: Selected surrogate model type.
@@ -499,7 +502,8 @@ class GraphExplainer(BaseExplainer):
         d_1d = self._sanitize_1d(distances)
 
         if bool(cfg.find_best_linear_surrogate):
-            logger.info("Searching for optimal interpretable linear surrogate...")
+            if log_search:
+                logger.info("Searching for optimal interpretable linear surrogate...")
             selected, _ = SurrogateTrainer.find_best_linear(
                 x=x_2d,
                 y=y_1d,
@@ -513,7 +517,8 @@ class GraphExplainer(BaseExplainer):
             return selected
 
         if bool(cfg.use_best_surrogate):
-            logger.info("Searching for optimal surrogate model...")
+            if log_search:
+                logger.info("Searching for optimal surrogate model...")
             selected, _ = SurrogateTrainer.find_best(
                 x=x_2d,
                 y=y_1d,
@@ -698,6 +703,7 @@ class GraphExplainer(BaseExplainer):
         graph: nx.Graph,
         explain_type: Literal["node", "edge"],
         num_perturbations: int | None,
+        calculate_fidelity: bool,
         target_class_idx: int | None,
     ) -> GraphXWhyResult:
         """Run explanation for a single granularity (``"node"`` or ``"edge"``).
@@ -706,6 +712,7 @@ class GraphExplainer(BaseExplainer):
             graph: Normalized target NetworkX graph.
             explain_type: Granularity to explain.
             num_perturbations: Optional perturbation count override.
+            calculate_fidelity: Whether to compute fidelity metrics and CSV report.
             target_class_idx: Optional target class index override.
 
         Returns:
@@ -758,6 +765,7 @@ class GraphExplainer(BaseExplainer):
             valid_masks=valid_masks,
             predictions=predictions,
             distances=distances,
+            log_search=calculate_fidelity,
         )
         x_2d = self._sanitize_2d(valid_masks)
         y_1d = self._sanitize_1d(predictions)
@@ -800,12 +808,13 @@ class GraphExplainer(BaseExplainer):
             weights=weights,
             num_features=len(coeff),
         )
-        self._export_fidelity_csv(
-            metrics=metrics,
-            explain_type=explain_type,
-            method_name=method.value,
-            num_perturbations=n_perturb,
-        )
+        if calculate_fidelity:
+            self._export_fidelity_csv(
+                metrics=metrics,
+                explain_type=explain_type,
+                method_name=method.value,
+                num_perturbations=n_perturb,
+            )
 
         return GraphXWhyResult(
             coefficients=coeff,
@@ -833,6 +842,7 @@ class GraphExplainer(BaseExplainer):
         model: Any | None = None,  # noqa: ANN401
         explain_mode: Literal["both", "node", "edge"] | None = None,
         num_perturbations: int | None = None,
+        calculate_fidelity: bool = True,
         target_class_idx: int | None = None,
         input_spec: InputSpecLike | None = None,
         batch_builder: BatchBuilderLike | None = None,
@@ -848,6 +858,7 @@ class GraphExplainer(BaseExplainer):
             explain_mode: Optional mode override (``"both"``, ``"node"``, or
                 ``"edge"``); defaults to ``config.explain_mode``.
             num_perturbations: Optional override for number of perturbations.
+            calculate_fidelity: Whether to compute fidelity metrics and CSV report.
             target_class_idx: Optional target class index for multi-class outputs.
             input_spec: Optional per-call ``GraphInputSpec``, format literal, or
                 mapping override.
@@ -934,12 +945,14 @@ class GraphExplainer(BaseExplainer):
                 graph=graph,
                 explain_type="node",
                 num_perturbations=num_perturbations,
+                calculate_fidelity=calculate_fidelity,
                 target_class_idx=target_class_idx,
             )
             edge_res = self._explain_single(
                 graph=graph,
                 explain_type="edge",
                 num_perturbations=num_perturbations,
+                calculate_fidelity=calculate_fidelity,
                 target_class_idx=target_class_idx,
             )
             merged_raw = {
@@ -965,6 +978,7 @@ class GraphExplainer(BaseExplainer):
             graph=graph,
             explain_type=mode,
             num_perturbations=num_perturbations,
+            calculate_fidelity=calculate_fidelity,
             target_class_idx=target_class_idx,
         )
         if provenance_data:
