@@ -15,6 +15,7 @@ PACKAGE_ROOT = SRC_ROOT / "xwhy"
 CATEGORY_TITLES: dict[str, str] = {
     "config": "Configuration",
     "core": "Core abstractions and results",
+    "datasets": "Datasets",
     "distance": "Distances",
     "explainers": "Explainers",
     "metrics": "Metrics",
@@ -38,6 +39,7 @@ CATEGORY_ORDER: tuple[str, ...] = (
     "surrogate",
     "metrics",
     "config",
+    "datasets",
     "utils",
     "xwhy",
 )
@@ -202,10 +204,13 @@ def _symbol_map_bindings(tree: ast.Module) -> dict[str, str]:
     mappings: dict[str, str] = {}
     for node in tree.body:
         value: ast.expr | None = None
-        if (isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == "_SYMBOL_TO_MODULE"
-            for target in node.targets
-        )) or (
+        if (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "_SYMBOL_TO_MODULE"
+                for target in node.targets
+            )
+        ) or (
             isinstance(node, ast.AnnAssign)
             and isinstance(node.target, ast.Name)
             and node.target.id == "_SYMBOL_TO_MODULE"
@@ -376,6 +381,26 @@ def _is_exported_subpackage(origin: str) -> bool:
     return path.is_file() and bool(_literal_all(_parse(path), path))
 
 
+def _generated_link_target(origin: str) -> str:
+    """Return the relative link from ``reference/index.md`` to a generated page.
+
+    Args:
+        origin: Dotted source path of the exported symbol.
+
+    Returns:
+        str: Relative POSIX link target under ``reference/``.
+
+    Raises:
+        None.
+
+    """
+    base = Path("generated", *origin.split("."))
+    src_base = SRC_ROOT.joinpath(*origin.split("."))
+    if src_base.with_suffix(".py").is_file() or (src_base / "__init__.py").is_file():
+        return (base / "object.md").as_posix()
+    return base.with_suffix(".md").as_posix()
+
+
 def discover_public_api() -> list[PublicObject]:
     """Discover all public API objects from root and first-level package initializers.
 
@@ -483,7 +508,7 @@ def render_api_index(objects: list[PublicObject]) -> str:
             ]
         )
         for item in categories[category]:
-            target = "generated/" + "/".join(item.public_path.split(".")) + ".md"
+            target = _generated_link_target(item.origin)
             lines.append(f"| [`{item.public_path}`]({target}) | {item.summary} |")
 
     lines.extend(
