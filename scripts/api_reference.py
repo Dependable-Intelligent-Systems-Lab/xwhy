@@ -12,9 +12,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = PROJECT_ROOT / "src"
 PACKAGE_ROOT = SRC_ROOT / "xwhy"
 
-CATEGORY_TITLES = {
+CATEGORY_TITLES: dict[str, str] = {
     "config": "Configuration",
     "core": "Core abstractions and results",
+    "datasets": "Datasets",
     "distance": "Distances",
     "explainers": "Explainers",
     "metrics": "Metrics",
@@ -27,7 +28,7 @@ CATEGORY_TITLES = {
     "xwhy": "General",
 }
 
-CATEGORY_ORDER = (
+CATEGORY_ORDER: tuple[str, ...] = (
     "explainers",
     "core",
     "plots",
@@ -38,6 +39,7 @@ CATEGORY_ORDER = (
     "surrogate",
     "metrics",
     "config",
+    "datasets",
     "utils",
     "xwhy",
 )
@@ -45,7 +47,16 @@ CATEGORY_ORDER = (
 
 @dataclass(frozen=True)
 class PublicObject:
-    """A public object exposed by an XWhy package."""
+    """Metadata describing a public object exposed by an XWhy package.
+
+    Attributes:
+        public_path: Dotted public export path (e.g., ``xwhy.plots.bar``).
+        origin: Dotted source path where the symbol is defined or imported from.
+        category: Top-level package category used for grouping docs.
+        summary: Concise single-sentence description for API tables.
+        source_path: Filesystem path to the source module defining the symbol.
+
+    """
 
     public_path: str
     origin: str
@@ -55,16 +66,38 @@ class PublicObject:
 
 
 def _module_name(path: Path) -> str:
-    """Return a Python module name for a source file."""
+    """Convert a source file path into its dotted Python module name.
+
+    Args:
+        path: Path to a module or package ``__init__.py`` under ``SRC_ROOT``.
+
+    Returns:
+        str: Dotted module or package name.
+
+    Raises:
+        ValueError: If ``path`` is not relative to ``SRC_ROOT``.
+
+    """
     relative = path.relative_to(SRC_ROOT).with_suffix("")
     parts = list(relative.parts)
-    if parts[-1] == "__init__":
+    if parts and parts[-1] == "__init__":
         parts.pop()
     return ".".join(parts)
 
 
 def _parse(path: Path) -> ast.Module:
-    """Parse a source file and include its path in syntax errors."""
+    """Parse a Python source file into an AST module.
+
+    Args:
+        path: Filesystem path to the source file.
+
+    Returns:
+        ast.Module: Parsed abstract syntax tree.
+
+    Raises:
+        RuntimeError: If the file cannot be parsed due to a ``SyntaxError``.
+
+    """
     try:
         return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except SyntaxError as error:
@@ -74,7 +107,19 @@ def _parse(path: Path) -> ast.Module:
 
 
 def _literal_all(tree: ast.Module, path: Path) -> list[str]:
-    """Read a literal ``__all__`` declaration from a package initializer."""
+    """Read and validate a literal ``__all__`` declaration from an AST module.
+
+    Args:
+        tree: Parsed AST module for a package initializer.
+        path: Source path of the package initializer for error reporting.
+
+    Returns:
+        list[str]: Exported symbol names, or an empty list if ``__all__`` is absent.
+
+    Raises:
+        RuntimeError: If ``__all__`` is not a literal list/tuple of unique strings.
+
+    """
     for node in tree.body:
         value: ast.expr | None = None
         if (
@@ -117,7 +162,19 @@ def _literal_all(tree: ast.Module, path: Path) -> list[str]:
 
 
 def _resolve_import_module(package: str, node: ast.ImportFrom) -> str:
-    """Resolve an absolute module name for an ImportFrom node."""
+    """Resolve an absolute module name from an ``ImportFrom`` AST node.
+
+    Args:
+        package: Dotted name of the enclosing package.
+        node: AST ``ImportFrom`` statement node.
+
+    Returns:
+        str: Resolved absolute module name.
+
+    Raises:
+        RuntimeError: If relative import depth exceeds the package hierarchy.
+
+    """
     if node.level == 0:
         return node.module or ""
 
@@ -131,8 +188,64 @@ def _resolve_import_module(package: str, node: ast.ImportFrom) -> str:
     return ".".join(prefix)
 
 
+def _symbol_map_bindings(tree: ast.Module) -> dict[str, str]:
+    """Extract literal ``_SYMBOL_TO_MODULE`` lazy export mappings from an AST.
+
+    Args:
+        tree: Parsed AST module for a package initializer.
+
+    Returns:
+        dict[str, str]: Mapping from exported symbol name to ``module.symbol`` origin.
+
+    Raises:
+        None.
+
+    """
+    mappings: dict[str, str] = {}
+    for node in tree.body:
+        value: ast.expr | None = None
+        if (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "_SYMBOL_TO_MODULE"
+                for target in node.targets
+            )
+        ) or (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "_SYMBOL_TO_MODULE"
+        ):
+            value = node.value
+
+        if value is None:
+            continue
+
+        try:
+            parsed = ast.literal_eval(value)
+        except (ValueError, TypeError):
+            continue
+
+        if isinstance(parsed, dict):
+            for symbol, module_name in parsed.items():
+                if isinstance(symbol, str) and isinstance(module_name, str):
+                    mappings[symbol] = f"{module_name}.{symbol}".strip(".")
+    return mappings
+
+
 def _bindings(tree: ast.Module, package: str) -> dict[str, str]:
-    """Map names bound by a package initializer to their source objects."""
+    """Map names bound by a package initializer to their source origins.
+
+    Args:
+        tree: Parsed AST module for a package initializer.
+        package: Dotted package name.
+
+    Returns:
+        dict[str, str]: Mapping from bound symbol name to dotted origin path.
+
+    Raises:
+        RuntimeError: If a relative import inside the initializer is invalid.
+
+    """
     bindings: dict[str, str] = {}
 
     for node in tree.body:
@@ -155,11 +268,26 @@ def _bindings(tree: ast.Module, package: str) -> dict[str, str]:
                 if isinstance(target, ast.Name):
                     bindings[target.id] = f"{package}.{target.id}"
 
+    # Fallback for PEP 562 lazy packages that declare exports in _SYMBOL_TO_MODULE.
+    for symbol, origin in _symbol_map_bindings(tree).items():
+        bindings.setdefault(symbol, origin)
+
     return bindings
 
 
 def _source_for_origin(origin: str) -> tuple[Path, ast.AST | None]:
-    """Find the source file and definition node for an imported object."""
+    """Locate the source file and AST definition node for an origin path.
+
+    Args:
+        origin: Dotted origin path of an exported symbol.
+
+    Returns:
+        tuple[Path, ast.AST | None]: Source file path and optional AST definition node.
+
+    Raises:
+        RuntimeError: If no matching module or package file exists under ``SRC_ROOT``.
+
+    """
     parts = origin.split(".")
 
     for module_length in range(len(parts) - 1, 0, -1):
@@ -194,7 +322,19 @@ def _source_for_origin(origin: str) -> tuple[Path, ast.AST | None]:
 
 
 def _summary(node: ast.AST | None, public_path: str) -> str:
-    """Return a one-sentence summary suitable for the API index table."""
+    """Build a single-sentence docstring summary for an exported API object.
+
+    Args:
+        node: Optional AST definition node for the object.
+        public_path: Dotted public path used for fallback descriptions.
+
+    Returns:
+        str: Escaped single-sentence summary string.
+
+    Raises:
+        None.
+
+    """
     if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
         docstring = ast.get_docstring(node, clean=True)
         if docstring:
@@ -208,19 +348,72 @@ def _summary(node: ast.AST | None, public_path: str) -> str:
 
 
 def _category(origin: str) -> str:
-    """Group an object by its top-level XWhy source package."""
+    """Determine the documentation category for an origin path.
+
+    Args:
+        origin: Dotted origin path of an exported object.
+
+    Returns:
+        str: Category key matching ``CATEGORY_TITLES``.
+
+    Raises:
+        None.
+
+    """
     parts = origin.split(".")
     return parts[1] if len(parts) > 2 else "xwhy"
 
 
 def _is_exported_subpackage(origin: str) -> bool:
-    """Return whether an export is a package represented by its own objects."""
+    """Check whether an origin points to a subpackage with its own ``__all__``.
+
+    Args:
+        origin: Dotted origin path to check.
+
+    Returns:
+        bool: ``True`` if ``origin`` is a subpackage declaring a non-empty ``__all__``.
+
+    Raises:
+        RuntimeError: If the subpackage initializer has invalid syntax or ``__all__``.
+
+    """
     path = SRC_ROOT.joinpath(*origin.split("."), "__init__.py")
     return path.is_file() and bool(_literal_all(_parse(path), path))
 
 
+def _generated_link_target(origin: str) -> str:
+    """Return the relative link from ``reference/index.md`` to a generated page.
+
+    Args:
+        origin: Dotted source path of the exported symbol.
+
+    Returns:
+        str: Relative POSIX link target under ``reference/``.
+
+    Raises:
+        None.
+
+    """
+    base = Path("generated", *origin.split("."))
+    src_base = SRC_ROOT.joinpath(*origin.split("."))
+    if src_base.with_suffix(".py").is_file() or (src_base / "__init__.py").is_file():
+        return (base / "object.md").as_posix()
+    return base.with_suffix(".md").as_posix()
+
+
 def discover_public_api() -> list[PublicObject]:
-    """Discover the public API from root and first-level package ``__all__`` lists."""
+    """Discover all public API objects from root and first-level package initializers.
+
+    Args:
+        None.
+
+    Returns:
+        list[PublicObject]: Sorted list of discovered public API objects.
+
+    Raises:
+        RuntimeError: If an exported name is unbound or cannot be resolved to a source.
+
+    """
     root_init = PACKAGE_ROOT / "__init__.py"
     package_inits = [root_init, *sorted(PACKAGE_ROOT.glob("*/__init__.py"))]
     objects: list[PublicObject] = []
@@ -267,7 +460,18 @@ def discover_public_api() -> list[PublicObject]:
 
 
 def render_api_index(objects: list[PublicObject]) -> str:
-    """Render a SHAP-style summary page grouped by API area."""
+    """Render the Markdown API reference index from discovered public objects.
+
+    Args:
+        objects: Sequence of discovered ``PublicObject`` entries.
+
+    Returns:
+        str: Formatted Markdown document text.
+
+    Raises:
+        None.
+
+    """
     lines = [
         "# API Reference",
         "",
@@ -304,7 +508,7 @@ def render_api_index(objects: list[PublicObject]) -> str:
             ]
         )
         for item in categories[category]:
-            target = "generated/" + "/".join(item.public_path.split(".")) + ".md"
+            target = _generated_link_target(item.origin)
             lines.append(f"| [`{item.public_path}`]({target}) | {item.summary} |")
 
     lines.extend(
@@ -324,6 +528,18 @@ def render_api_index(objects: list[PublicObject]) -> str:
 
 
 def _parse_args() -> argparse.Namespace:
+    """Parse CLI arguments for the API reference validator.
+
+    Args:
+        None.
+
+    Returns:
+        argparse.Namespace: Parsed command-line arguments.
+
+    Raises:
+        SystemExit: If argument parsing fails or ``--help`` is requested.
+
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check",
@@ -334,7 +550,18 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    """Validate and report the public API inventory."""
+    """Validate public API exports and print the category summary.
+
+    Args:
+        None.
+
+    Returns:
+        int: Process exit code (``0`` on success).
+
+    Raises:
+        SystemExit: If ``--check`` is omitted or validation fails.
+
+    """
     args = _parse_args()
     if not args.check:
         raise SystemExit("Use --check to validate the public API reference contract.")

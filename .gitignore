@@ -217,9 +217,14 @@ output
 output/*
 outputs
 outputs/*
+test_outputs*
+test_outputs*/*
 runs
 runs/*
 data/
 data/*
+
+# Ignore downloaded graph dependencies
+graph-attribution/*
 
 # End of https://www.toptal.com/developers/gitignore/api/python,jupyternotebooks,visualstudiocode

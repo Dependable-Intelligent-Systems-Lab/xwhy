@@ -1,5 +1,9 @@
 """Trainer and selection logic for surrogate models."""
 
+from __future__ import annotations
+
+import math
+
 import numpy as np
 
 from xwhy.logger import logger
@@ -104,6 +108,67 @@ class SurrogateTrainer:
         )
 
         return surrogate, metrics.weighted_r2
+
+    @classmethod
+    def find_best_linear(
+        cls,
+        *,
+        x: np.ndarray,
+        y: np.ndarray,
+        distances: np.ndarray,
+        seed: int = 42,
+        kernel_width: float = 0.25,
+        epsilon: float = 0.0,
+        ridge_alpha: float = 1.0,
+        normalize_distances: bool = False,
+    ) -> tuple[SurrogateType, float]:
+        """Find the best linear surrogate model among supported linear types.
+
+        Args:
+            x: 2D array of perturbation feature vectors (binary matrix).
+            y: 1D array of target predictions or similarity scores.
+            distances: 1D array of distances between original and perturbed inputs.
+            seed: Random seed.
+            kernel_width: Kernel width for weighting.
+            epsilon: Small constant for numerical stability.
+            ridge_alpha: Ridge regularization strength.
+            normalize_distances: Whether to scale distances by their max
+                value (used in images).
+
+        Returns:
+            tuple[SurrogateType, float]: The best linear surrogate method type and
+            its R2 score.
+
+        """
+        best_score = -float("inf")
+        best_method = SurrogateType.LIME_RIDGE
+
+        logger.debug("Starting search for the best linear surrogate model...")
+        for method in SurrogateType:
+            if not method.is_linear_model:
+                continue
+            try:
+                _, score = cls.fit_and_evaluate(
+                    method=method,
+                    x=x,
+                    y=y,
+                    distances=distances,
+                    seed=seed,
+                    kernel_width=kernel_width,
+                    epsilon=epsilon,
+                    ridge_alpha=ridge_alpha,
+                    normalize_distances=normalize_distances,
+                )
+
+                score_f = float(score)
+                logger.debug(f"    {method} R²ω: {score_f:.4f}")
+                if math.isfinite(score_f) and score_f > best_score:
+                    best_score = score_f
+                    best_method = method
+            except Exception:
+                continue
+
+        return best_method, (best_score if math.isfinite(best_score) else 0.0)
 
     @classmethod
     def find_best(

@@ -40,7 +40,13 @@ def test_build_openai_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify that OpenAI provider builder instantiates client and factory correctly."""
+    """Verify that OpenAI provider builder instantiates client and factory correctly.
+
+    Args:
+        mock_openai_class: Mocked OpenAI client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
 
@@ -66,7 +72,13 @@ def test_build_gemini_provider(
     mmock_gemini_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify that Google provider builder instantiates client and factory correctly."""
+    """Verify that Google provider builder instantiates client and factory correctly.
+
+    Args:
+        mmock_gemini_class: Mocked Gemini client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_client_instance = MagicMock()
     mmock_gemini_class.return_value = mock_client_instance
 
@@ -92,7 +104,13 @@ def test_build_anthropic_provider(
     mock_anthropic_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify that Anthropic provider builder instantiates client correctly."""
+    """Verify that Anthropic provider builder instantiates client correctly.
+
+    Args:
+        mock_anthropic_class: Mocked Anthropic client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_client_instance = MagicMock()
     mock_anthropic_class.return_value = mock_client_instance
 
@@ -120,7 +138,13 @@ def test_build_huggingface_provider(
     mock_huggingface_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify HuggingFace provider initialization."""
+    """Verify HuggingFace provider initialization.
+
+    Args:
+        mock_huggingface_class: Mocked HuggingFace inference client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_client_instance = MagicMock()
     mock_huggingface_class.return_value = mock_client_instance
 
@@ -154,7 +178,14 @@ def test_build_zai_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify Z.ai provider initialization with correct base_url."""
+    """Verify Z.ai provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.zai_api_key = "dummy_zai_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -187,7 +218,14 @@ def test_build_groq_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify Groq provider initialization with correct base_url."""
+    """Verify Groq provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.groq_api_key = "dummy_groq_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -220,7 +258,14 @@ def test_build_cohere_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify Cohere provider initialization with correct base_url."""
+    """Verify Cohere provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.cohere_api_key = "dummy_cohere_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -253,7 +298,14 @@ def test_build_fireworks_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify Fireworks AI provider initialization with correct base_url."""
+    """Verify Fireworks AI provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.fireworks_api_key = "dummy_fireworks_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -286,7 +338,14 @@ def test_build_grok_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify Grok provider initialization with correct base_url."""
+    """Verify Grok provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.grok_api_key = "dummy_grok_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -316,7 +375,14 @@ def test_build_openrouter_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify OpenRouter provider initialization with correct base_url."""
+    """Verify OpenRouter provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.openrouter_api_key = "dummy_openrouter_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -343,7 +409,13 @@ def test_build_openrouter_provider(
 def test_build_ollama_provider(
     mock_openai_class: MagicMock, mock_factory_create: MagicMock
 ) -> None:
-    """Verify local Ollama provider initialization with hardcoded dummy key."""
+    """Verify local Ollama provider initialization with hardcoded dummy key.
+
+    Args:
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
     mock_factory_create.return_value = MagicMock()
@@ -372,7 +444,14 @@ def test_build_lmstudio_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify local LMStudio provider initialization from dynamic settings."""
+    """Verify local LMStudio provider initialization from dynamic settings.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.lmstudio_api_key = "dynamic-lm-key"
     mock_settings.lmstudio_base_url = "http://127.0.0.1:9090/v1"
 
@@ -404,7 +483,14 @@ def test_build_bytedance_provider(
     mock_openai_class: MagicMock,
     mock_factory_create: MagicMock,
 ) -> None:
-    """Verify ByteDance provider initialization with correct base_url."""
+    """Verify ByteDance provider initialization with correct base_url.
+
+    Args:
+        mock_settings: Mocked application settings.
+        mock_openai_class: Mocked OpenAI-compatible client class.
+        mock_factory_create: Mocked provider factory creation method.
+
+    """
     mock_settings.bytedance_api_key = "dummy_bytedance_key"
     mock_client_instance = MagicMock()
     mock_openai_class.return_value = mock_client_instance
@@ -458,7 +544,14 @@ def test_build_azure_openai_provider_success(
     mock_azure_openai: MagicMock,
     mock_settings: MagicMock,
 ) -> None:
-    """Verify successful initialization of Azure OpenAI provider."""
+    """Verify successful initialization of Azure OpenAI provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_azure_openai: Mocked AzureOpenAI client class.
+        mock_settings: Mocked application settings.
+
+    """
     mock_settings.azure_api_key = "test-key"
     mock_settings.azure_api_version = "2024-02-01"
     mock_settings.azure_endpoint = "https://test.azure.com"
@@ -486,7 +579,12 @@ def test_build_azure_openai_provider_success(
 
 @patch("xwhy.bootstrap.settings")
 def test_build_azure_openai_provider_missing_endpoint(mock_settings: MagicMock) -> None:
-    """Verify ValueError is raised when azure_endpoint configuration is missing."""
+    """Verify ValueError is raised when azure_endpoint configuration is missing.
+
+    Args:
+        mock_settings: Mocked application settings with missing endpoint.
+
+    """
     mock_settings.azure_endpoint = None
 
     from xwhy.bootstrap import _build_azure_openai_provider
@@ -505,7 +603,15 @@ def test_build_gcp_gemini_provider_success(
     mock_settings: MagicMock,
     mock_ensure_dep: MagicMock,
 ) -> None:
-    """Verify successful initialization of native GCP Gemini provider."""
+    """Verify successful initialization of native GCP Gemini provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_genai_client: Mocked Gemini client class.
+        mock_settings: Mocked application settings.
+        mock_ensure_dep: Mocked dependency check helper.
+
+    """
     mock_settings.gcp_project = "gcp-project-123"
     mock_settings.gcp_location = "us-central1"
 
@@ -542,7 +648,15 @@ def test_build_anthropic_bedrock_provider_success(
     mock_settings: MagicMock,
     mock_ensure_dep: MagicMock,
 ) -> None:
-    """Verify successful initialization of legacy Anthropic Bedrock provider."""
+    """Verify successful initialization of legacy Anthropic Bedrock provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_bedrock: Mocked AnthropicBedrock client class.
+        mock_settings: Mocked application settings.
+        mock_ensure_dep: Mocked dependency check helper.
+
+    """
     mock_settings.aws_access_key = "access"
     mock_settings.aws_secret_key = "secret"
     mock_settings.aws_session_token = "session"
@@ -574,7 +688,15 @@ def test_build_anthropic_bedrock_mantle_provider_success(
     mock_settings: MagicMock,
     mock_ensure_dep: MagicMock,
 ) -> None:
-    """Verify successful initialization of Anthropic Bedrock Mantle provider."""
+    """Verify successful initialization of Anthropic Bedrock Mantle provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_mantle: Mocked AnthropicBedrockMantle client class.
+        mock_settings: Mocked application settings.
+        mock_ensure_dep: Mocked dependency check helper.
+
+    """
     mock_settings.aws_region = "us-east-1"
 
     from xwhy.bootstrap import _build_anthropic_bedrock_mantle_provider
@@ -598,7 +720,15 @@ def test_build_anthropic_aws_provider_success(
     mock_settings: MagicMock,
     mock_ensure_dep: MagicMock,
 ) -> None:
-    """Verify successful initialization of Anthropic AWS provider."""
+    """Verify successful initialization of Anthropic AWS provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_anthropic_aws: Mocked AnthropicAWS client class.
+        mock_settings: Mocked application settings.
+        mock_ensure_dep: Mocked dependency check helper.
+
+    """
     mock_settings.aws_region = "us-east-1"
     mock_settings.anthropic_aws_workspace_id = "ws-999"
 
@@ -626,6 +756,11 @@ def test_build_anthropic_aws_provider_missing_workspace(
 
     This test patches _ensure_dependency to bypass the environmental check for
     'boto3', ensuring that the function strictly validates the workspace configuration.
+
+    Args:
+        mock_settings: Mocked application settings with missing workspace ID.
+        mock_ensure_dep: Mocked dependency check helper.
+
     """
     mock_settings.anthropic_aws_workspace_id = None
 
@@ -653,7 +788,15 @@ def test_build_anthropic_vertex_provider_success(
     mock_settings: MagicMock,
     mock_ensure_dep: MagicMock,
 ) -> None:
-    """Verify successful initialization of Anthropic Vertex provider."""
+    """Verify successful initialization of Anthropic Vertex provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_anthropic_vertex: Mocked AnthropicVertex client class.
+        mock_settings: Mocked application settings.
+        mock_ensure_dep: Mocked dependency check helper.
+
+    """
     mock_settings.gcp_project = "vertex-project"
     mock_settings.gcp_location = "europe-west1"
 
@@ -675,7 +818,12 @@ def test_build_anthropic_vertex_provider_success(
 def test_build_anthropic_vertex_provider_missing_project(
     mock_settings: MagicMock,
 ) -> None:
-    """Verify ValueError is raised when gcp_project is missing for Vertex."""
+    """Verify ValueError is raised when gcp_project is missing for Vertex.
+
+    Args:
+        mock_settings: Mocked application settings with missing project ID.
+
+    """
     mock_settings.gcp_project = None
 
     from xwhy.bootstrap import _build_anthropic_vertex_provider
@@ -698,7 +846,14 @@ def test_build_anthropic_foundry_provider_success(
     mock_foundry: MagicMock,
     mock_settings: MagicMock,
 ) -> None:
-    """Verify successful initialization of Anthropic Foundry provider."""
+    """Verify successful initialization of Anthropic Foundry provider.
+
+    Args:
+        mock_factory_create: Mocked provider factory creation method.
+        mock_foundry: Mocked AnthropicFoundry client class.
+        mock_settings: Mocked application settings.
+
+    """
     mock_settings.anthropic_foundry_api_key = "foundry-key"
     mock_settings.anthropic_foundry_resource = "my-resource"
 
@@ -719,7 +874,12 @@ def test_build_anthropic_foundry_provider_success(
 def test_build_anthropic_foundry_provider_missing_resource(
     mock_settings: MagicMock,
 ) -> None:
-    """Verify ValueError is raised when anthropic_foundry_resource is missing."""
+    """Verify ValueError is raised when anthropic_foundry_resource is missing.
+
+    Args:
+        mock_settings: Mocked application settings with missing resource.
+
+    """
     mock_settings.anthropic_foundry_resource = None
 
     from xwhy.bootstrap import _build_anthropic_foundry_provider
@@ -739,7 +899,12 @@ def test_build_anthropic_foundry_provider_missing_resource(
 # ---------------------------------------------------------------------
 @patch("xwhy.bootstrap.Word2VecEmbedding")
 def test_build_word2vec(mock_word2vec_embedding: MagicMock) -> None:
-    """Verify Word2Vec builder passes correct model_name and kwargs."""
+    """Verify Word2Vec builder passes correct model_name and kwargs.
+
+    Args:
+        mock_word2vec_embedding: Mocked Word2VecEmbedding class.
+
+    """
     mock_instance = MagicMock()
     mock_word2vec_embedding.return_value = mock_instance
 
@@ -756,7 +921,12 @@ def test_build_word2vec(mock_word2vec_embedding: MagicMock) -> None:
 
 @patch("xwhy.bootstrap.Word2VecEmbedding")
 def test_build_glove(mock_word2vec_embedding: MagicMock) -> None:
-    """Verify GloVe builder passes correct model_name and kwargs."""
+    """Verify GloVe builder passes correct model_name and kwargs.
+
+    Args:
+        mock_word2vec_embedding: Mocked Word2VecEmbedding class.
+
+    """
     mock_instance = MagicMock()
     mock_word2vec_embedding.return_value = mock_instance
 
@@ -772,7 +942,12 @@ def test_build_glove(mock_word2vec_embedding: MagicMock) -> None:
 
 @patch("xwhy.bootstrap.Word2VecEmbedding")
 def test_build_paragram_sl(mock_word2vec_embedding: MagicMock) -> None:
-    """Verify Paragram sl builder passes correct model_name and kwargs."""
+    """Verify Paragram sl builder passes correct model_name and kwargs.
+
+    Args:
+        mock_word2vec_embedding: Mocked Word2VecEmbedding class.
+
+    """
     mock_instance = MagicMock()
     mock_word2vec_embedding.return_value = mock_instance
 
@@ -787,7 +962,12 @@ def test_build_paragram_sl(mock_word2vec_embedding: MagicMock) -> None:
 
 @patch("xwhy.bootstrap.Word2VecEmbedding")
 def test_build_paragram_ws(mock_word2vec_embedding: MagicMock) -> None:
-    """Verify Paragram WS builder passes correct model_name and kwargs."""
+    """Verify Paragram WS builder passes correct model_name and kwargs.
+
+    Args:
+        mock_word2vec_embedding: Mocked Word2VecEmbedding class.
+
+    """
     mock_instance = MagicMock()
     mock_word2vec_embedding.return_value = mock_instance
 
@@ -803,10 +983,10 @@ def test_build_paragram_ws(mock_word2vec_embedding: MagicMock) -> None:
 @pytest.mark.parametrize(
     ("builder_func", "mock_target", "expected_model_name"),
     [
-        # Embedding
+        # Embedding (lazily imported inside _build_dinov2)
         (
             _build_dinov2,
-            "xwhy.bootstrap.Dinov2Embedding",
+            "xwhy.models.embeddings.dinov2.Dinov2Embedding",
             "facebook/dinov2-base",
         ),
         # Classification
@@ -866,7 +1046,14 @@ def test_build_paragram_ws(mock_word2vec_embedding: MagicMock) -> None:
 def test_model_builders(
     builder_func: Callable[..., Any], mock_target: str, expected_model_name: str
 ) -> None:
-    """Test that each builder instantiates the correct class with expected args."""
+    """Test that each builder instantiates the correct class with expected args.
+
+    Args:
+        builder_func: Bootstrap builder function under test.
+        mock_target: Module path patched during test execution.
+        expected_model_name: Expected ``model_name`` passed to the model class.
+
+    """
     dummy_kwargs = {"device": "cpu", "seed": 42, "extra_param": "test"}
 
     with patch(mock_target) as mock_class:
@@ -879,3 +1066,26 @@ def test_model_builders(
         )
 
         assert result == mock_class.return_value
+
+
+def test_build_dinov2_lazy_import_and_instantiation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify _build_dinov2 lazily imports Dinov2Embedding and passes settings."""
+    import sys
+
+    sys.modules.pop("xwhy.models.embeddings.dinov2", None)
+    dummy_kwargs = {"device": "cpu", "seed": 42, "extra_param": "test"}
+
+    with patch("xwhy.models.embeddings.dinov2.Dinov2Embedding") as mock_dinov2:
+        result = _build_dinov2(**dummy_kwargs)
+
+        assert "xwhy.models.embeddings.dinov2" in sys.modules
+        mock_dinov2.assert_called_once_with(
+            model_name="facebook/dinov2-base",
+            settings=settings,
+            **dummy_kwargs,
+        )
+        assert result is mock_dinov2.return_value
+
+    monkeypatch.delitem(sys.modules, "xwhy.models.embeddings.dinov2", raising=False)
