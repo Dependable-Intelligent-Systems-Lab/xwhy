@@ -3,7 +3,16 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Literal
+
+BatchFormat = Literal[
+    "dense",
+    "edge_tensors",
+    "pyg_batch",
+    "nx",
+    "graphs_tuple",
+    "custom",
+]
 
 
 class BaseImageGenerationAndEditing(ABC):

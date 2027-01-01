@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import networkx as nx
 import numpy as np
 import torch
 
@@ -126,3 +127,20 @@ class PointCloudState:
         self.device = device_
         self.model: BasePointCloudModel | None = None
         self.perturbation: PointCloudPerturbation | None = None
+
+
+class GraphState:
+    """Runtime state for the Graph and SMILES explainer."""
+
+    def __init__(self, device: str = "cpu") -> None:
+        """Initialize the runtime state.
+
+        Args:
+            device: Target execution device identifier such as ``"cpu"`` or
+                ``"cuda"``.
+
+        """
+        self.device = device
+        self.model: Any | None = None
+        self.graph: nx.Graph | None = None
+        self.surrogate: Any | None = None

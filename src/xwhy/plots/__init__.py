@@ -1,99 +1,87 @@
 """Visualization plotting functions for XWhy results."""
 
-from xwhy.plots.base import BaseTextPlotter
-from xwhy.plots.factory import TextPlotterFactory
-from xwhy.plots.image import (
-    get_image_and_mask,
-    image_boundaries,
-    image_heatmap,
-    image_regions,
-    image_regions_side_by_side,
-    plot_image,
-)
-from xwhy.plots.plots import (
-    bar,
-    beeswarm,
-    decision,
-    embedding,
-    force,
-    group_difference,
-    heatmap,
-    image,
-    image_to_text,
-    initjs,
-    monitoring,
-    partial_dependence,
-    plot_feature_bar_chart,
-    plot_feature_box_plot,
-    scatter,
-    text,
-    text_heatmap,
-    violin,
-    waterfall,
-)
-from xwhy.plots.point_cloud import (
-    create_clean_3d_layout,
-    create_point_cloud_trace,
-    create_rotation_frames,
-    display_plotly_figure,
-    plot_3d_mesh,
-    plot_3d_point_cloud,
-    plot_colored_3d_point_cloud,
-    plot_point_cloud,
-    plot_point_cloud_clusters,
-)
-from xwhy.plots.tabular import (
-    plot_dataset,
-    plot_explanation_waterfall,
-    plot_feature_contributions,
-    plot_method_contributions,
-)
-from xwhy.plots.text import NativeHeatmapPlotter
-from xwhy.plots.types import TextPlotterType
-from xwhy.plots.visualisation import Explanation
+from __future__ import annotations
 
-__all__ = [
-    "BaseTextPlotter",
-    "Explanation",
-    "NativeHeatmapPlotter",
-    "TextPlotterFactory",
-    "TextPlotterType",
-    "bar",
-    "beeswarm",
-    "create_clean_3d_layout",
-    "create_point_cloud_trace",
-    "create_rotation_frames",
-    "decision",
-    "display_plotly_figure",
-    "embedding",
-    "force",
-    "get_image_and_mask",
-    "group_difference",
-    "heatmap",
-    "image",
-    "image_boundaries",
-    "image_heatmap",
-    "image_regions",
-    "image_regions_side_by_side",
-    "image_to_text",
-    "initjs",
-    "monitoring",
-    "partial_dependence",
-    "plot_3d_mesh",
-    "plot_3d_point_cloud",
-    "plot_colored_3d_point_cloud",
-    "plot_dataset",
-    "plot_explanation_waterfall",
-    "plot_feature_bar_chart",
-    "plot_feature_box_plot",
-    "plot_feature_contributions",
-    "plot_image",
-    "plot_method_contributions",
-    "plot_point_cloud",
-    "plot_point_cloud_clusters",
-    "scatter",
-    "text",
-    "text_heatmap",
-    "violin",
-    "waterfall",
-]
+import importlib
+from typing import Any
+
+_SYMBOL_TO_MODULE: dict[str, str] = {
+    "BaseTextPlotter": "xwhy.plots.base",
+    "TextPlotterFactory": "xwhy.plots.factory",
+    "get_image_and_mask": "xwhy.plots.image",
+    "image_boundaries": "xwhy.plots.image",
+    "image_heatmap": "xwhy.plots.image",
+    "image_regions": "xwhy.plots.image",
+    "image_regions_side_by_side": "xwhy.plots.image",
+    "plot_image": "xwhy.plots.image",
+    "bar": "xwhy.plots.plots",
+    "beeswarm": "xwhy.plots.plots",
+    "decision": "xwhy.plots.plots",
+    "embedding": "xwhy.plots.plots",
+    "force": "xwhy.plots.plots",
+    "group_difference": "xwhy.plots.plots",
+    "heatmap": "xwhy.plots.plots",
+    "image": "xwhy.plots.plots",
+    "image_to_text": "xwhy.plots.plots",
+    "initjs": "xwhy.plots.plots",
+    "monitoring": "xwhy.plots.plots",
+    "partial_dependence": "xwhy.plots.plots",
+    "plot_feature_bar_chart": "xwhy.plots.plots",
+    "plot_feature_box_plot": "xwhy.plots.plots",
+    "scatter": "xwhy.plots.plots",
+    "text": "xwhy.plots.plots",
+    "text_heatmap": "xwhy.plots.plots",
+    "violin": "xwhy.plots.plots",
+    "waterfall": "xwhy.plots.plots",
+    "create_clean_3d_layout": "xwhy.plots.point_cloud",
+    "create_point_cloud_trace": "xwhy.plots.point_cloud",
+    "create_rotation_frames": "xwhy.plots.point_cloud",
+    "display_plotly_figure": "xwhy.plots.point_cloud",
+    "plot_3d_mesh": "xwhy.plots.point_cloud",
+    "plot_3d_point_cloud": "xwhy.plots.point_cloud",
+    "plot_colored_3d_point_cloud": "xwhy.plots.point_cloud",
+    "plot_point_cloud": "xwhy.plots.point_cloud",
+    "plot_point_cloud_clusters": "xwhy.plots.point_cloud",
+    "plot_dataset": "xwhy.plots.tabular",
+    "plot_explanation_waterfall": "xwhy.plots.tabular",
+    "plot_feature_contributions": "xwhy.plots.tabular",
+    "plot_method_contributions": "xwhy.plots.tabular",
+    "NativeHeatmapPlotter": "xwhy.plots.text",
+    "TextPlotterType": "xwhy.plots.types",
+    "Explanation": "xwhy.plots.visualisation",
+}
+
+__all__ = sorted(_SYMBOL_TO_MODULE.keys())
+
+
+def __getattr__(name: str) -> Any:  # noqa: ANN401
+    """Lazily resolve and cache exported plotting symbols on first access.
+
+    Args:
+        name: Requested attribute name from ``xwhy.plots``.
+
+    Returns:
+        Any: Imported plotting class, factory, or function.
+
+    Raises:
+        AttributeError: If ``name`` is not exported by ``xwhy.plots``.
+
+    """
+    module_name = _SYMBOL_TO_MODULE.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+    module = importlib.import_module(module_name)
+    value = getattr(module, name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Return sorted public symbol names for introspection and autocomplete.
+
+    Returns:
+        list[str]: Sorted list of exported attribute names.
+
+    """
+    return sorted(set(globals().keys()) | set(__all__))

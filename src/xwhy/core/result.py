@@ -1,11 +1,14 @@
 """Result data structures for explanations."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import networkx as nx
 import numpy as np
 
 from xwhy.metrics.regression import RegressionMetricResult
@@ -266,3 +269,60 @@ class PointCloudXWhyResult(BaseXWhyResult):
     def data(self) -> np.ndarray:
         """The underlying point cloud points array."""
         return self.sample_points
+
+
+@dataclass
+class GraphXWhyResult(BaseXWhyResult):
+    """Container for graph and SMILES explanation results.
+
+    Attributes:
+        odds: Exponential-scaled feature odds ratios derived from coefficients.
+        top_features: Indices of top-ranked influential features.
+        bounded_coefficients: Max-normalized non-negative attribution magnitudes.
+        surrogate: Fitted surrogate model instance used for explanation.
+        graph: Normalized NetworkX graph associated with the explained instance.
+        explain_type: Granularity level of explanation (``"node"``, ``"edge"``, or
+            ``"both"``).
+        edge_result: Optional ``GraphXWhyResult`` for edge-level attributions when
+            ``explain_type == "both"``.
+        seed: Optional random seed used when generating this result.
+
+    """
+
+    odds: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float64))
+    top_features: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
+    bounded_coefficients: np.ndarray = field(
+        default_factory=lambda: np.zeros(0, dtype=np.float64)
+    )
+    surrogate: Any | None = None
+    graph: nx.Graph | None = None
+    explain_type: str = "node"
+    edge_result: GraphXWhyResult | None = None
+    seed: int | None = None
+
+    @property
+    def feature_names(self) -> Sequence[str]:
+        """Return feature names corresponding to graph nodes or edges."""
+        count = len(self.coefficients)
+        if self.explain_type == "node":
+            return [f"Node {idx}" for idx in range(count)]
+        if self.explain_type == "edge":
+            return [f"Edge {idx}" for idx in range(count)]
+        return [f"Node {idx} (both)" for idx in range(count)]
+
+    @property
+    def data(self) -> nx.Graph | None:
+        """Return the normalized NetworkX graph instance."""
+        return self.graph
+
+    def as_legacy_tuple(
+        self,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, Any]:
+        """Return the legacy 5-tuple ``(coeff, odds, top_features, bounded, surr)``."""
+        return (
+            self.coefficients,
+            self.odds,
+            self.top_features,
+            self.bounded_coefficients,
+            self.surrogate,
+        )

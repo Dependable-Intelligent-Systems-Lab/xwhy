@@ -1,6 +1,8 @@
 """Application bootstrap registry."""
 
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import BayesianRidge, LinearRegression, Ridge
@@ -10,7 +12,6 @@ from xwhy.config import settings
 from xwhy.models.classification.factory import ClassificationFactory
 from xwhy.models.classification.torchvision_models import TorchvisionClassification
 from xwhy.models.classification.types import ClassificationType
-from xwhy.models.embeddings.dinov2 import Dinov2Embedding
 from xwhy.models.embeddings.factory import EmbeddingFactory
 from xwhy.models.embeddings.types import EmbeddingType
 from xwhy.models.embeddings.word2vec import Word2VecEmbedding
@@ -29,6 +30,9 @@ from xwhy.surrogate.factory import SurrogateFactory
 from xwhy.surrogate.linear import LinearRegressionSurrogate
 from xwhy.surrogate.tree import TreeBasedSurrogate
 from xwhy.surrogate.types import SurrogateType
+
+if TYPE_CHECKING:
+    from xwhy.models.embeddings.dinov2 import Dinov2Embedding
 
 
 def _ensure_dependency(pkg_name: str, extra_name: str) -> None:
@@ -52,7 +56,18 @@ def _ensure_dependency(pkg_name: str, extra_name: str) -> None:
 
 
 def _build_anthropic_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Anthropic provider using configuration settings or kwargs."""
+    """Instantiate an Anthropic provider using configuration settings or kwargs.
+
+    Args:
+        **kwargs: Optional client arguments and provider overrides.
+
+    Returns:
+        BaseProvider: Configured Anthropic provider instance.
+
+    Raises:
+        ImportError: If the ``anthropic`` SDK is not installed.
+
+    """
     from anthropic import Anthropic
 
     api_key = kwargs.pop("api_key", settings.anthropic_api_key)
@@ -61,7 +76,18 @@ def _build_anthropic_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_huggingface_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a HuggingFace provider using configuration settings or kwargs."""
+    """Instantiate a HuggingFace provider using configuration settings or kwargs.
+
+    Args:
+        **kwargs: Optional client arguments and HuggingFace provider parameters.
+
+    Returns:
+        BaseProvider: Configured HuggingFace provider instance.
+
+    Raises:
+        ImportError: If ``huggingface_hub`` is not installed.
+
+    """
     from huggingface_hub import InferenceClient
 
     # Pop the token for the client
@@ -88,7 +114,18 @@ def _build_huggingface_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_openai_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an OpenAI provider using configuration settings or kwargs."""
+    """Instantiate an OpenAI provider using configuration settings or kwargs.
+
+    Args:
+        **kwargs: Optional client arguments and configuration overrides.
+
+    Returns:
+        BaseProvider: Configured OpenAI provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.openai_api_key)
@@ -98,7 +135,18 @@ def _build_openai_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_zai_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Z.ai provider using the OpenAI-compatible SDK."""
+    """Instantiate a Z.ai provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured Z.ai provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.zai_api_key)
@@ -109,7 +157,18 @@ def _build_zai_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_groq_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Groq provider using the OpenAI-compatible SDK."""
+    """Instantiate a Groq provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured Groq provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.groq_api_key)
@@ -120,7 +179,18 @@ def _build_groq_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_cohere_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Cohere provider using the OpenAI-compatible SDK."""
+    """Instantiate a Cohere provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured Cohere provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.cohere_api_key)
@@ -131,7 +201,18 @@ def _build_cohere_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_fireworks_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Fireworks AI provider using the OpenAI-compatible SDK."""
+    """Instantiate a Fireworks AI provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured Fireworks AI provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.fireworks_api_key)
@@ -142,7 +223,18 @@ def _build_fireworks_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_grok_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Grok (xAI) provider using the OpenAI-compatible SDK."""
+    """Instantiate a Grok (xAI) provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured Grok provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.grok_api_key)
@@ -153,7 +245,18 @@ def _build_grok_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_openrouter_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an OpenRouter provider using the OpenAI-compatible SDK."""
+    """Instantiate an OpenRouter provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured OpenRouter provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.openrouter_api_key)
@@ -164,7 +267,18 @@ def _build_openrouter_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_ollama_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a local Ollama provider using the OpenAI-compatible SDK."""
+    """Instantiate a local Ollama provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured Ollama provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop(
@@ -177,7 +291,18 @@ def _build_ollama_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_lmstudio_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a local LMStudio provider using the OpenAI-compatible SDK."""
+    """Instantiate a local LMStudio provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured LMStudio provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.lmstudio_api_key)
@@ -188,7 +313,18 @@ def _build_lmstudio_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_bytedance_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a ByteDance provider using the OpenAI-compatible SDK."""
+    """Instantiate a ByteDance provider using the OpenAI-compatible SDK.
+
+    Args:
+        **kwargs: Optional client arguments and endpoint overrides.
+
+    Returns:
+        BaseProvider: Configured ByteDance provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+
+    """
     from openai import OpenAI
 
     api_key = kwargs.pop("api_key", settings.bytedance_api_key)
@@ -199,7 +335,18 @@ def _build_bytedance_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_gemini_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Gemini provider using configuration settings or kwargs."""
+    """Instantiate a Gemini provider using configuration settings or kwargs.
+
+    Args:
+        **kwargs: Optional client arguments and API key overrides.
+
+    Returns:
+        BaseProvider: Configured Gemini provider instance.
+
+    Raises:
+        ImportError: If ``google-genai`` is not installed.
+
+    """
     from google import genai
 
     api_key = kwargs.pop("api_key", settings.gemini_api_key)
@@ -212,7 +359,19 @@ def _build_gemini_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 # OpenAI & Gemini Native Cloud
 # ---------------------------------------------------------
 def _build_azure_openai_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Azure OpenAI provider using the official SDK."""
+    """Instantiate an Azure OpenAI provider using the official SDK.
+
+    Args:
+        **kwargs: Optional Azure OpenAI client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured Azure OpenAI provider instance.
+
+    Raises:
+        ImportError: If the ``openai`` SDK is not installed.
+        ValueError: If ``azure_endpoint`` is not provided.
+
+    """
     from openai import AzureOpenAI
 
     api_key = kwargs.pop("api_key", settings.azure_api_key)
@@ -235,7 +394,18 @@ def _build_azure_openai_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 
 
 def _build_gcp_gemini_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate a Gemini provider running on GCP Vertex AI."""
+    """Instantiate a Gemini provider running on GCP Vertex AI.
+
+    Args:
+        **kwargs: Optional Vertex AI client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured GCP Gemini provider instance.
+
+    Raises:
+        ImportError: If ``google-genai`` or Vertex dependencies are missing.
+
+    """
     from google import genai
 
     # Needs google-cloud-aiplatform for Vertex features if used
@@ -258,7 +428,18 @@ def _build_gcp_gemini_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
 # Anthropic Cloud Integrations
 # ---------------------------------------------------------
 def _build_anthropic_bedrock_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Anthropic provider for legacy Amazon Bedrock."""
+    """Instantiate an Anthropic provider for legacy Amazon Bedrock.
+
+    Args:
+        **kwargs: Optional Bedrock client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured Anthropic Bedrock provider instance.
+
+    Raises:
+        ImportError: If ``anthropic`` or ``boto3`` is not installed.
+
+    """
     from anthropic import AnthropicBedrock
 
     _ensure_dependency("boto3", "bedrock")
@@ -281,7 +462,18 @@ def _build_anthropic_bedrock_provider(**kwargs: Any) -> BaseProvider:  # noqa: A
 
 
 def _build_anthropic_bedrock_mantle_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Anthropic provider for Amazon Bedrock Mantle."""
+    """Instantiate an Anthropic provider for Amazon Bedrock Mantle.
+
+    Args:
+        **kwargs: Optional Bedrock Mantle client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured Anthropic Bedrock Mantle provider instance.
+
+    Raises:
+        ImportError: If ``anthropic`` or ``boto3`` is not installed.
+
+    """
     from anthropic import AnthropicBedrockMantle
 
     _ensure_dependency("boto3", "bedrock")
@@ -295,7 +487,19 @@ def _build_anthropic_bedrock_mantle_provider(**kwargs: Any) -> BaseProvider:  # 
 
 
 def _build_anthropic_aws_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Anthropic provider for Claude Platform on AWS."""
+    """Instantiate an Anthropic provider for Claude Platform on AWS.
+
+    Args:
+        **kwargs: Optional AWS client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured Anthropic AWS provider instance.
+
+    Raises:
+        ImportError: If ``anthropic`` or ``boto3`` is not installed.
+        ValueError: If ``workspace_id`` is not provided.
+
+    """
     from anthropic import AnthropicAWS
 
     _ensure_dependency("boto3", "aws")
@@ -318,7 +522,19 @@ def _build_anthropic_aws_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN40
 
 
 def _build_anthropic_vertex_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Anthropic provider for Google Cloud Vertex AI."""
+    """Instantiate an Anthropic provider for Google Cloud Vertex AI.
+
+    Args:
+        **kwargs: Optional Vertex client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured Anthropic Vertex provider instance.
+
+    Raises:
+        ImportError: If ``anthropic`` or ``google.auth`` is not installed.
+        ValueError: If ``project_id`` is not provided.
+
+    """
     from anthropic import AnthropicVertex
 
     _ensure_dependency("google.auth", "vertex")
@@ -341,7 +557,19 @@ def _build_anthropic_vertex_provider(**kwargs: Any) -> BaseProvider:  # noqa: AN
 
 
 def _build_anthropic_foundry_provider(**kwargs: Any) -> BaseProvider:  # noqa: ANN401
-    """Instantiate an Anthropic provider for Microsoft Foundry."""
+    """Instantiate an Anthropic provider for Microsoft Foundry.
+
+    Args:
+        **kwargs: Optional Foundry client arguments and overrides.
+
+    Returns:
+        BaseProvider: Configured Anthropic Foundry provider instance.
+
+    Raises:
+        ImportError: If ``anthropic`` is not installed.
+        ValueError: If ``resource`` is not provided.
+
+    """
     from anthropic import AnthropicFoundry
 
     api_key = kwargs.pop("api_key", settings.anthropic_foundry_api_key)
@@ -364,118 +592,319 @@ def _build_anthropic_foundry_provider(**kwargs: Any) -> BaseProvider:  # noqa: A
 
 
 def _build_word2vec(**kwargs: Any) -> Word2VecEmbedding:  # noqa: ANN401
+    """Instantiate the Word2Vec embedding model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``Word2VecEmbedding``.
+
+    Returns:
+        Word2VecEmbedding: Configured Word2Vec embedding instance.
+
+    """
     return Word2VecEmbedding(
         model_name="word2vec-google-news-300", settings=settings, **kwargs
     )
 
 
 def _build_glove(**kwargs: Any) -> Word2VecEmbedding:  # noqa: ANN401
+    """Instantiate the GloVe embedding model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``Word2VecEmbedding``.
+
+    Returns:
+        Word2VecEmbedding: Configured GloVe embedding instance.
+
+    """
     return Word2VecEmbedding(model_name="glove.840B.300d", settings=settings, **kwargs)
 
 
 def _build_paragram_sl(**kwargs: Any) -> Word2VecEmbedding:  # noqa: ANN401
+    """Instantiate the Paragram-SL embedding model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``Word2VecEmbedding``.
+
+    Returns:
+        Word2VecEmbedding: Configured Paragram-SL embedding instance.
+
+    """
     return Word2VecEmbedding(
         model_name="paragram_300_sl999", settings=settings, **kwargs
     )
 
 
 def _build_paragram_ws(**kwargs: Any) -> Word2VecEmbedding:  # noqa: ANN401
+    """Instantiate the Paragram-WS embedding model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``Word2VecEmbedding``.
+
+    Returns:
+        Word2VecEmbedding: Configured Paragram-WS embedding instance.
+
+    """
     return Word2VecEmbedding(
         model_name="paragram-300-WS353", settings=settings, **kwargs
     )
 
 
 def _build_dinov2(**kwargs: Any) -> Dinov2Embedding:  # noqa: ANN401
+    """Lazily import and instantiate the DINOv2 embedding model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``Dinov2Embedding``.
+
+    Returns:
+        Dinov2Embedding: Configured DINOv2 embedding instance.
+
+    Raises:
+        ImportError: If ``transformers`` or its dependencies are unavailable.
+
+    """
+    from xwhy.models.embeddings.dinov2 import Dinov2Embedding
+
     return Dinov2Embedding(
         model_name="facebook/dinov2-base", settings=settings, **kwargs
     )
 
 
 def _build_inception_v3(**kwargs: Any) -> TorchvisionClassification:  # noqa: ANN401
+    """Instantiate the Inception v3 classification model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionClassification``.
+
+    Returns:
+        TorchvisionClassification: Configured Inception v3 model instance.
+
+    """
     return TorchvisionClassification(
         model_name="inception_v3", settings=settings, **kwargs
     )
 
 
 def _build_resnet50(**kwargs: Any) -> TorchvisionClassification:  # noqa: ANN401
+    """Instantiate the ResNet-50 classification model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionClassification``.
+
+    Returns:
+        TorchvisionClassification: Configured ResNet-50 model instance.
+
+    """
     return TorchvisionClassification(model_name="resnet50", settings=settings, **kwargs)
 
 
 def _build_resnet18(**kwargs: Any) -> TorchvisionClassification:  # noqa: ANN401
+    """Instantiate the ResNet-18 classification model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionClassification``.
+
+    Returns:
+        TorchvisionClassification: Configured ResNet-18 model instance.
+
+    """
     return TorchvisionClassification(model_name="resnet18", settings=settings, **kwargs)
 
 
 def _build_mobilenet_v3(**kwargs: Any) -> TorchvisionClassification:  # noqa: ANN401
+    """Instantiate the MobileNet v3 classification model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionClassification``.
+
+    Returns:
+        TorchvisionClassification: Configured MobileNet v3 model instance.
+
+    """
     return TorchvisionClassification(
         model_name="mobilenet_v3", settings=settings, **kwargs
     )
 
 
 def _build_vit_base(**kwargs: Any) -> TorchvisionClassification:  # noqa: ANN401
+    """Instantiate the ViT-Base classification model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionClassification``.
+
+    Returns:
+        TorchvisionClassification: Configured ViT-Base model instance.
+
+    """
     return TorchvisionClassification(model_name="vit_base", settings=settings, **kwargs)
 
 
 def _build_deeplabv3_resnet101(**kwargs: Any) -> TorchvisionSegmentation:  # noqa: ANN401
+    """Instantiate the DeepLabV3 ResNet-101 segmentation model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionSegmentation``.
+
+    Returns:
+        TorchvisionSegmentation: Configured DeepLabV3 ResNet-101 model instance.
+
+    """
     return TorchvisionSegmentation(
         model_name="deeplabv3_resnet101", settings=settings, **kwargs
     )
 
 
 def _build_deeplabv3_resnet50(**kwargs: Any) -> TorchvisionSegmentation:  # noqa: ANN401
+    """Instantiate the DeepLabV3 ResNet-50 segmentation model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionSegmentation``.
+
+    Returns:
+        TorchvisionSegmentation: Configured DeepLabV3 ResNet-50 model instance.
+
+    """
     return TorchvisionSegmentation(
         model_name="deeplabv3_resnet50", settings=settings, **kwargs
     )
 
 
 def _build_deeplabv3_mobilenet_v3(**kwargs: Any) -> TorchvisionSegmentation:  # noqa: ANN401
+    """Instantiate the DeepLabV3 MobileNetV3 segmentation model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionSegmentation``.
+
+    Returns:
+        TorchvisionSegmentation: Configured DeepLabV3 MobileNetV3 model instance.
+
+    """
     return TorchvisionSegmentation(
         model_name="deeplabv3_mobilenet_v3_large", settings=settings, **kwargs
     )
 
 
 def _build_fcn_resnet50(**kwargs: Any) -> TorchvisionSegmentation:  # noqa: ANN401
+    """Instantiate the FCN ResNet-50 segmentation model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionSegmentation``.
+
+    Returns:
+        TorchvisionSegmentation: Configured FCN ResNet-50 model instance.
+
+    """
     return TorchvisionSegmentation(
         model_name="fcn_resnet50", settings=settings, **kwargs
     )
 
 
 def _build_lraspp_mobilenet_v3(**kwargs: Any) -> TorchvisionSegmentation:  # noqa: ANN401
+    """Instantiate the LR-ASPP MobileNetV3 segmentation model.
+
+    Args:
+        **kwargs: Additional keyword arguments passed to ``TorchvisionSegmentation``.
+
+    Returns:
+        TorchvisionSegmentation: Configured LR-ASPP MobileNetV3 model instance.
+
+    """
     return TorchvisionSegmentation(
         model_name="lraspp_mobilenet_v3_large", settings=settings, **kwargs
     )
 
 
 def _build_glm_ols(**kwargs: Any) -> LinearRegressionSurrogate:  # noqa: ANN401
+    """Instantiate an OLS linear regression surrogate.
+
+    Args:
+        **kwargs: Unused builder keyword arguments.
+
+    Returns:
+        LinearRegressionSurrogate: Configured OLS surrogate model.
+
+    """
+    del kwargs
     return LinearRegressionSurrogate(model=LinearRegression())
 
 
 def _build_ridge(**kwargs: Any) -> LinearRegressionSurrogate:  # noqa: ANN401
+    """Instantiate a Ridge regression surrogate.
+
+    Args:
+        **kwargs: Optional ``seed`` and ``ridge_alpha`` hyperparameters.
+
+    Returns:
+        LinearRegressionSurrogate: Configured Ridge surrogate model.
+
+    """
     seed = int(kwargs.get("seed", 42))
     alpha = float(kwargs.get("ridge_alpha", 1.0))
     return LinearRegressionSurrogate(model=Ridge(alpha=alpha, random_state=seed))
 
 
 def _build_bayesian_ridge(**kwargs: Any) -> LinearRegressionSurrogate:  # noqa: ANN401
+    """Instantiate a Bayesian Ridge surrogate.
+
+    Args:
+        **kwargs: Unused builder keyword arguments.
+
+    Returns:
+        LinearRegressionSurrogate: Configured Bayesian Ridge surrogate model.
+
+    """
+    del kwargs
     return LinearRegressionSurrogate(model=BayesianRidge())
 
 
 def _build_random_forest(**kwargs: Any) -> TreeBasedSurrogate:  # noqa: ANN401
+    """Instantiate a Random Forest surrogate.
+
+    Args:
+        **kwargs: Optional ``seed`` hyperparameter.
+
+    Returns:
+        TreeBasedSurrogate: Configured Random Forest surrogate model.
+
+    """
     seed = int(kwargs.get("seed", 42))
     return TreeBasedSurrogate(model=RandomForestRegressor(random_state=seed))
 
 
 def _build_gradient_boosting(**kwargs: Any) -> TreeBasedSurrogate:  # noqa: ANN401
+    """Instantiate a Gradient Boosting surrogate.
+
+    Args:
+        **kwargs: Optional ``seed`` hyperparameter.
+
+    Returns:
+        TreeBasedSurrogate: Configured Gradient Boosting surrogate model.
+
+    """
     seed = int(kwargs.get("seed", 42))
     return TreeBasedSurrogate(model=GradientBoostingRegressor(random_state=seed))
 
 
 def _build_xgboost(**kwargs: Any) -> TreeBasedSurrogate:  # noqa: ANN401
+    """Instantiate an XGBoost regressor surrogate.
+
+    Args:
+        **kwargs: Optional ``seed`` hyperparameter.
+
+    Returns:
+        TreeBasedSurrogate: Configured XGBoost surrogate model.
+
+    """
     seed = int(kwargs.get("seed", 42))
     return TreeBasedSurrogate(model=XGBRegressor(random_state=seed, verbosity=0))
 
 
 def register_all() -> None:
-    """Register all built-in components and hidden factory builders."""
+    """Register all built-in components and hidden factory builders.
+
+    Raises:
+        ValueError: If any component or builder is registered more than once.
+
+    """
     ProviderFactory.register(
         provider=ProviderType.OPENAI,
         provider_cls=OpenAIProvider,

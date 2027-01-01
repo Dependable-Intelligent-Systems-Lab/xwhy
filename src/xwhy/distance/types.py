@@ -27,9 +27,16 @@ class DistanceType(StrEnum):
         """Check if the metric is designed for numerical/image data."""
         return self != DistanceType.WMD
 
+    @property
+    def is_graph_metric(self) -> bool:
+        """Check if the metric is valid for graph spectral/feature/edge comparisons."""
+        return self != DistanceType.WMD
+
     @classmethod
     def from_str(cls, value: str | DistanceType) -> DistanceType:
         """Safely convert a string or enum instance to DistanceType."""
+        if isinstance(value, cls):
+            return value
         try:
             return cls(value)
         except ValueError as err:
